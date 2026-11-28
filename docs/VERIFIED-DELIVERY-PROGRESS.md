@@ -8,7 +8,7 @@ and remaining acceptance work. The full milestone is not complete.
 |---|---|---|
 | VD-00 Consolidation | Complete | PR #8 merged; all 10 CI jobs passed at 87f9eb2 |
 | VD-01 Coordinator correctness | Complete on acceptance of PR #11 | PR #9 failure/cycle fixes; PR #10 readiness; PR #11 cancellation, ownership, bounded attempts/output and environment restrictions |
-| VD-02 Required verification | In progress | Named checks bind local receipts to a task, its acceptance criteria, the policy and the commit. Promotion-time freshness and real-provider acceptance remain open. |
+| VD-02 Required verification | In progress | Named receipts bind checks to the task, acceptance, policy and commit. Local approval rechecks the reviewed receipt and evidence. Merge/release enforcement and real-provider acceptance remain open. |
 | VD-03 Protected CI | Planned | Required repository checks and application CI profile |
 | VD-04 Release path | Planned | Select reference stack and staging target; prove release and recovery |
 | VD-05 Operations | Planned | Alert/restore drills, atomic state writes, instruction reconciliation and data lifecycle |

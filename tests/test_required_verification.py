@@ -2,13 +2,14 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 
 from readiness_fixture import approved_inception
-from uasef import cli, orchestrator
+from uasef import cli, memory, orchestrator
 
 
 class RequiredVerificationTests(unittest.TestCase):
@@ -22,7 +23,7 @@ class RequiredVerificationTests(unittest.TestCase):
         for task_id in ("API-001", "API-002"):
             with orchestrator.db(self.project) as conn:
                 orchestrator.add_task(conn, self.project, task_id, "Work orders", "backend-engineer",
-                                      "feature-implementation", "Create and assign a work order")
+                                      "feature-implementation", "Create and assign a work order", approval=True)
                 orchestrator.submit_manual(conn, self.project, task_id, "developer", ["review.md"])
         self.policy = self.project / ".uasef/verification-policy.json"
         self.write_policy()
@@ -62,6 +63,9 @@ class RequiredVerificationTests(unittest.TestCase):
         return self.command("task", "verify", task_id, "--reviewer", "qa", "--evidence", "review.md",
                             "--verification", receipt)
 
+    def approve(self):
+        return self.command("task", "approve", "API-001", "--actor", "owner", "--note", "Reviewed the evidence")
+
     def test_required_suite_binds_receipt_to_task_and_checks(self):
         code, out, err = self.command("verification", "run", "--project", str(self.project),
                                       "--", sys.executable, "-c", "assert True", project=False)
@@ -84,9 +88,11 @@ class RequiredVerificationTests(unittest.TestCase):
 
     def test_changed_acceptance_invalidates_receipt(self):
         receipt = self.run_checks()
-        with orchestrator.db(self.project) as conn:
+        with contextlib.closing(sqlite3.connect(orchestrator.database_path(self.project), isolation_level=None)) as conn:
             conn.execute("UPDATE tasks SET acceptance=? WHERE id=?", ("New criteria", "API-001"))
-        self.assertNotEqual(self.command("verification", "check", receipt["id"])[0], 0)
+        code, _, err = self.command("verification", "check", receipt["id"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("current acceptance criteria", err)
         self.assertNotEqual(self.verify("API-001", receipt["id"])[0], 0)
 
     def test_changed_commit_invalidates_receipt_and_empty_evidence_is_rejected(self):
@@ -111,3 +117,42 @@ class RequiredVerificationTests(unittest.TestCase):
         self.assertEqual({check["name"]: check["status"] for check in receipt["checks"]},
                          {"integration": "FAIL", "unit": "NOT_RUN"})
         self.assertFalse(receipt["unchanged"])
+
+    def test_approval_requires_review_of_new_commit(self):
+        receipt = self.run_checks()
+        code, _, err = self.verify("API-001", receipt["id"])
+        self.assertEqual(code, 0, err)
+        self.assertFalse(any(row["title"] == "verification_receipt" for row in memory.trace(self.project, "API-001")))
+        (self.project / "implementation.py").write_text("VERSION = 2\n", encoding="utf-8")
+        self.commit()
+        code, _, err = self.approve()
+        self.assertNotEqual(code, 0)
+        self.assertIn("stale", err)
+        fresh = self.run_checks()
+        code, _, err = self.verify("API-001", fresh["id"])
+        self.assertEqual(code, 0, err)
+        code, _, err = self.approve()
+        self.assertEqual(code, 0, err)
+        self.assertTrue(any(row["title"] == "verification_receipt" for row in memory.trace(self.project, "API-001")))
+
+    def test_approval_rejects_receipt_modified_after_review(self):
+        receipt = self.run_checks()
+        self.assertEqual(self.verify("API-001", receipt["id"])[0], 0)
+        path = self.project / ".uasef/verification" / (receipt["id"] + ".json")
+        with path.open("a", encoding="utf-8") as file:
+            file.write("\n")
+        code, _, err = self.approve()
+        self.assertNotEqual(code, 0)
+        self.assertIn("receipt changed after review", err)
+
+    def test_approval_rejects_modified_ignored_review_evidence(self):
+        self.git("rm", "--cached", "review.md")
+        with (self.project / ".gitignore").open("a", encoding="utf-8") as file:
+            file.write("\nreview.md\n")
+        self.commit()
+        receipt = self.run_checks()
+        self.assertEqual(self.verify("API-001", receipt["id"])[0], 0)
+        (self.project / "review.md").write_text("The review text changed.", encoding="utf-8")
+        code, _, err = self.approve()
+        self.assertNotEqual(code, 0)
+        self.assertIn("evidence changed after review", err)
