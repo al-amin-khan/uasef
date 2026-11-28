@@ -121,13 +121,12 @@ def load_task(project, task_id):
         return orchestrator.task(conn, task_id)
 
 
-def execute_required(project, task_id):
+def execute_suite(project):
     head = revision(project)
     policy, policy_hash = read_policy(project)
     if "checks" not in policy:
         raise ValueError(f"Configure named checks in {POLICY_PATH} first")
     require_committed_policy(project, policy)
-    task = load_task(project, task_id)
     started = memory.stamp()
     unchanged = current_revision(project, head)
     results = []
@@ -138,10 +137,16 @@ def execute_required(project, task_id):
         code = run_command(project, check["argv"], check.get("timeout", 300))
         unchanged = current_revision(project, head)
         results.append({"name": name, "status": "PASS" if code == 0 and unchanged else "FAIL", "exit_code": code})
-    return save(project, {"schema_version": 2, "commit": head, "task": task_id,
-                          "acceptance_sha256": acceptance_hash(task), "policy_sha256": policy_hash,
-                          "started_at": started, "checks": results, "unchanged": unchanged,
-                          "passed": unchanged and all(check["status"] == "PASS" for check in results)})
+    return {"commit": head, "policy_sha256": policy_hash, "started_at": started,
+            "checks": results, "unchanged": unchanged,
+            "passed": unchanged and all(check["status"] == "PASS" for check in results)}
+
+
+def execute_required(project, task_id):
+    task = load_task(project, task_id)
+    report = execute_suite(project)
+    return save(project, {**report, "schema_version": 2, "task": task_id,
+                          "acceptance_sha256": acceptance_hash(task)})
 
 
 def require_current(project, identifier, task=None, require_named=False):
@@ -194,6 +199,11 @@ def gate(project, identifier=None, task=None):
 
 
 def run(args):
+    if args.verification_action == "ci":
+        report = execute_suite(args.project)
+        print(json.dumps({**report, "schema_version": 1, "kind": "application_verification",
+                          "finished_at": memory.stamp()}, indent=2))
+        return 0 if report["passed"] else 1
     if args.verification_action == "check":
         require_current(args.project, args.id)
         print("Verification matches current clean commit; receipt is a local assertion")
@@ -213,13 +223,15 @@ def attach(sub):
     import argparse
     q = sub.add_parser("verification", help="Execute explicit checks tied to a clean Git commit")
     actions = q.add_subparsers(dest="verification_action", required=True)
-    for name in ("run", "check"):
-        p = actions.add_parser(name)
+    for name, help_text in (("run", "Run task verification or an explicit local command"),
+                            ("check", "Revalidate a local verification receipt"),
+                            ("ci", "Emit the committed application checks as JSON without task state")):
+        p = actions.add_parser(name, help=help_text)
         p.add_argument("--project", default=".")
         p.set_defaults(func=run)
         if name == "run":
             p.add_argument("--task", help="Run the committed required checks for this task")
             p.add_argument("--timeout", type=int)
             p.add_argument("argv", nargs=argparse.REMAINDER)
-        else:
+        elif name == "check":
             p.add_argument("id")
