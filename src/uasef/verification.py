@@ -8,6 +8,8 @@ import uuid
 
 from . import memory
 
+POLICY_PATH = ".uasef/verification-policy.json"
+
 
 def revision(project):
     root = Path(project).resolve()
@@ -30,59 +32,165 @@ def folder(project):
     return path
 
 
+def run_command(project, argv, timeout):
+    # Test output can contain credentials. Receipts retain exit status only.
+    try:
+        result = subprocess.run(argv, cwd=project, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
+        return result.returncode
+    except subprocess.TimeoutExpired:
+        return 124
+    except OSError:
+        return 127
+
+
+def current_revision(project, head):
+    try:
+        return revision(project) == head
+    except ValueError:
+        return False
+
+
+def save(project, row):
+    row["id"] = "VER-" + uuid.uuid4().hex
+    row["finished_at"] = memory.stamp()
+    target = folder(project)
+    target.mkdir(parents=True, exist_ok=True)
+    with (target / (row["id"] + ".json")).open("x", encoding="utf-8") as stream:
+        json.dump(row, stream, indent=2)
+    return row
+
+
 def execute(project, argv, timeout=300):
     if not argv or not 1 <= timeout <= 3600:
         raise ValueError("Provide a command and timeout between 1 and 3600 seconds")
     head = revision(project)
     started = memory.stamp()
-    # Capture no stdout/stderr in receipts: test logs can contain credentials.
-    # The command remains explicitly user-authorized and runs with user privileges.
-    try:
-        result = subprocess.run(argv, cwd=project, stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
-        code = result.returncode
-    except subprocess.TimeoutExpired:
-        code = 124
-    except OSError:
-        code = 127
-    try:
-        unchanged = revision(project) == head
-    except ValueError:
-        unchanged = False
-    identifier = "VER-" + uuid.uuid4().hex
-    row = {"schema_version": 1, "id": identifier, "commit": head, "argv": argv,
-           "started_at": started, "finished_at": memory.stamp(), "exit_code": code,
-           "unchanged": unchanged, "passed": code == 0 and unchanged}
-    target = folder(project)
-    target.mkdir(parents=True, exist_ok=True)
-    with (target / (identifier + ".json")).open("x", encoding="utf-8") as stream:
-        json.dump(row, stream, indent=2)
-    return row
+    code = run_command(project, argv, timeout)
+    unchanged = current_revision(project, head)
+    return save(project, {"schema_version": 1, "commit": head, "argv": argv,
+                          "started_at": started, "exit_code": code,
+                          "unchanged": unchanged, "passed": code == 0 and unchanged})
 
 
-def require_current(project, identifier):
+def read_policy(project):
+    root = Path(project).resolve()
+    path = root / POLICY_PATH
+    if path.is_symlink() or not path.resolve().is_relative_to(root):
+        raise ValueError("Unsafe verification policy path")
+    if not path.exists():
+        return {"required": False}, None
+    raw = path.read_bytes()
+    value = json.loads(raw)
+    if not isinstance(value, dict) or not isinstance(value.get("required"), bool):
+        raise ValueError("Invalid verification policy: expected required boolean")
+    if "checks" in value:
+        checks = value["checks"]
+        if value["required"] is not True or not isinstance(checks, dict) or not checks:
+            raise ValueError("Named verification requires required=true and a nonempty checks object")
+        for name, check in checks.items():
+            if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name) or not isinstance(check, dict):
+                raise ValueError("Invalid verification check name or definition")
+            argv = check.get("argv")
+            timeout = check.get("timeout", 300)
+            if (set(check) - {"argv", "timeout"} or not isinstance(argv, list) or not argv
+                    or not all(isinstance(arg, str) and "\0" not in arg for arg in argv) or not argv[0].strip()
+                    or type(timeout) is not int or not 1 <= timeout <= 3600):
+                raise ValueError(f"Invalid command or timeout for verification check {name}")
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return value, hashlib.sha256(canonical).hexdigest()
+
+
+def committed_policy(project):
+    text = memory.git(project, "show", f"HEAD:./{POLICY_PATH}")
+    return json.loads(text.lstrip("\ufeff")) if text is not None else None
+
+
+def require_committed_policy(project, policy):
+    if committed_policy(project) != policy:
+        raise ValueError(f"Commit the named verification policy at {POLICY_PATH} before using it")
+
+
+def acceptance_hash(task):
+    return hashlib.sha256(task["acceptance"].encode("utf-8")).hexdigest()
+
+
+def load_task(project, task_id):
+    from . import orchestrator
+    with orchestrator.db(project) as conn:
+        return orchestrator.task(conn, task_id)
+
+
+def execute_required(project, task_id):
+    head = revision(project)
+    policy, policy_hash = read_policy(project)
+    if "checks" not in policy:
+        raise ValueError(f"Configure named checks in {POLICY_PATH} first")
+    require_committed_policy(project, policy)
+    task = load_task(project, task_id)
+    started = memory.stamp()
+    unchanged = current_revision(project, head)
+    results = []
+    for name, check in sorted(policy["checks"].items()):
+        if not unchanged:
+            results.append({"name": name, "status": "NOT_RUN", "reason": "Repository changed"})
+            continue
+        code = run_command(project, check["argv"], check.get("timeout", 300))
+        unchanged = current_revision(project, head)
+        results.append({"name": name, "status": "PASS" if code == 0 and unchanged else "FAIL", "exit_code": code})
+    return save(project, {"schema_version": 2, "commit": head, "task": task_id,
+                          "acceptance_sha256": acceptance_hash(task), "policy_sha256": policy_hash,
+                          "started_at": started, "checks": results, "unchanged": unchanged,
+                          "passed": unchanged and all(check["status"] == "PASS" for check in results)})
+
+
+def require_current(project, identifier, task=None, require_named=False):
     if not re.fullmatch(r"VER-[a-f0-9]{32}", identifier):
         raise ValueError("Invalid verification ID")
     path = folder(project) / (identifier + ".json")
     if path.is_symlink():
         raise ValueError("Unsafe verification receipt")
-    row = json.loads(path.read_text(encoding="utf-8"))
-    if (not isinstance(row, dict) or row.get("schema_version") != 1 or row.get("id") != identifier
-            or row.get("passed") is not True or row.get("unchanged") is not True or row.get("exit_code") != 0
+    raw = path.read_bytes()
+    row = json.loads(raw)
+    if (not isinstance(row, dict) or row.get("schema_version") not in (1, 2) or row.get("id") != identifier
+            or row.get("passed") is not True or row.get("unchanged") is not True
             or row.get("commit") != revision(project)):
         raise ValueError("Verification failed or is stale; rerun against the current clean commit")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    if row["schema_version"] == 2:
+        require_named_current(project, row, task)
+    elif require_named or row.get("exit_code") != 0:
+        raise ValueError("A passing named verification receipt is required; run verification with --task")
+    return hashlib.sha256(raw).hexdigest()
 
 
-def gate(project, identifier=None):
-    policy = Path(project) / ".uasef/verification-policy.json"
-    if policy.exists():
-        value = json.loads(policy.read_text(encoding="utf-8"))
-        if not isinstance(value, dict) or not isinstance(value.get("required"), bool):
-            raise ValueError("Invalid verification policy: expected required boolean")
-        if value["required"] and not identifier:
-            raise ValueError("Project policy requires --verification VER-ID")
-    return require_current(project, identifier) if identifier else None
+def require_named_current(project, row, task):
+    policy, policy_hash = read_policy(project)
+    if "checks" not in policy or row.get("policy_sha256") != policy_hash:
+        raise ValueError("Verification policy changed; rerun the named checks")
+    require_committed_policy(project, policy)
+    task_id = row.get("task")
+    if not isinstance(task_id, str):
+        raise ValueError("Verification receipt has no task ID")
+    if task is None:
+        task = load_task(project, task_id)
+    if task_id != task["id"] or row.get("acceptance_sha256") != acceptance_hash(task):
+        raise ValueError("Verification receipt does not match this task and its current acceptance criteria")
+    expected = [{"name": name, "status": "PASS", "exit_code": 0} for name in sorted(policy["checks"])]
+    if row.get("checks") != expected:
+        raise ValueError("Verification receipt is missing passing results for required checks")
+
+
+def gate(project, identifier=None, task=None):
+    policy, _ = read_policy(project)
+    if "checks" not in policy:
+        committed = committed_policy(project)
+        if isinstance(committed, dict) and "checks" in committed:
+            raise ValueError(f"Restore the committed named verification policy at {POLICY_PATH}")
+    if policy["required"] and not identifier:
+        raise ValueError("Project policy requires --verification VER-ID")
+    if identifier:
+        return require_current(project, identifier, task, require_named="checks" in policy)
+    return None
 
 
 def run(args):
@@ -91,7 +199,12 @@ def run(args):
         print("Verification matches current clean commit; receipt is a local assertion")
         return 0
     argv = args.argv[1:] if args.argv and args.argv[0] == "--" else args.argv
-    row = execute(args.project, argv, args.timeout)
+    if args.task is not None:
+        if argv or args.timeout is not None:
+            raise ValueError("--task runs policy commands and cannot be combined with a command or --timeout")
+        row = execute_required(args.project, args.task)
+    else:
+        row = execute(args.project, argv, 300 if args.timeout is None else args.timeout)
     print(json.dumps(row, indent=2))
     return 0 if row["passed"] else 1
 
@@ -105,7 +218,8 @@ def attach(sub):
         p.add_argument("--project", default=".")
         p.set_defaults(func=run)
         if name == "run":
-            p.add_argument("--timeout", type=int, default=300)
+            p.add_argument("--task", help="Run the committed required checks for this task")
+            p.add_argument("--timeout", type=int)
             p.add_argument("argv", nargs=argparse.REMAINDER)
         else:
             p.add_argument("id")

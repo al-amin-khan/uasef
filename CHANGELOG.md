@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - Required verification (VD-02)
+
+- Commit a named verification suite and run it with `uasef verification run --task TASK-ID`.
+- Task review rejects unrelated, failed or stale receipts and requires nonempty review evidence.
+
 ## Unreleased - Managed execution safety (VD-01)
 
 - Add cancellation requests and managed descendant cleanup on Windows/POSIX.
