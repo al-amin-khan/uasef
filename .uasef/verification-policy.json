@@ -2,6 +2,7 @@
   "required": true,
   "checks": {
     "cli-smoke": {"argv": ["python", "-m", "uasef", "--help"], "timeout": 30},
-    "cli-tests": {"argv": ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_cli.py"], "timeout": 180}
+    "cli-tests": {"argv": ["python", "-m", "unittest", "discover", "-s", "tests", "-p", "test_cli.py"], "timeout": 180},
+    "workorders-e2e": {"argv": ["python", "-m", "unittest", "discover", "-s", "examples/workorders/tests"], "timeout": 90}
   }
 }
