@@ -34,3 +34,16 @@ jobs:
           name: application-verification
           path: ${{ runner.temp }}/application-verification.json
           if-no-files-found: ignore
+      - name: Rehearse work-order release and recovery
+        run: |
+          python examples/workorders/rehearse_release.py \
+            --report "$RUNNER_TEMP/application-verification.json" \
+            --output "$RUNNER_TEMP/workorders-stage"
+      - name: Publish rehearsed artifact and release manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: workorders-release
+          path: |
+            ${{ runner.temp }}/workorders-stage/workorders.pyz
+            ${{ runner.temp }}/workorders-stage/release.json
+          if-no-files-found: error
