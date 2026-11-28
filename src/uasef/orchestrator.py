@@ -16,6 +16,7 @@ import uuid
 
 TASK_ID = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*$")
 TERMINAL = {"completed", "cancelled"}
+AUDIT_DETAIL_LIMIT = 4000
 
 
 def utcnow():
@@ -106,7 +107,7 @@ def db(project):
 
 def audit(conn, task, event, actor="system", detail=""):
     conn.execute("INSERT INTO audit(at,task_id,event,actor,detail) VALUES(?,?,?,?,?)",
-                 (timestamp(), task, event, actor, detail[:4000]))
+                 (timestamp(), task, event, actor, detail[:AUDIT_DETAIL_LIMIT]))
 
 
 def as_dict(row):
@@ -306,21 +307,33 @@ def incomplete_children(conn, task_id):
     return [r["id"] for r in conn.execute("SELECT id FROM tasks WHERE parent_id=? AND status != 'completed' ORDER BY id", (task_id,))]
 
 
+def review_evidence_hashes(project, evidence):
+    from hashlib import sha256
+    from .executor import safe_document
+    base = Path(project).resolve()
+    hashes = {}
+    for rel in evidence:
+        contents = safe_document(base, rel).read_bytes()
+        if not contents.strip():
+            raise ValueError(f"Review evidence is empty: {rel}")
+        hashes[rel] = sha256(contents).hexdigest()
+    return hashes
+
+
 def verify(conn, project, task_id, reviewer, evidence, verification=None):
     from .verification import gate
     if not reviewer.strip() or reviewer.strip().lower() == "agent":
         raise ValueError("Specify the named reviewer; this is a local assertion, not authenticated")
     if not evidence:
         raise ValueError("At least one existing review/test evidence file is required")
-    from .executor import safe_document
-    base = Path(project).resolve()
-    for rel in evidence:
-        if not safe_document(base, rel).read_bytes().strip():
-            raise ValueError(f"Review evidence is empty: {rel}")
+    evidence_hashes = review_evidence_hashes(project, evidence)
     conn.execute("BEGIN IMMEDIATE")
     try:
         t = task(conn,task_id)
-        if t["status"] != "awaiting_review":
+        if t["status"] == "awaiting_approval":
+            if not verification:
+                raise ValueError("Refreshing a review requires a verification receipt")
+        elif t["status"] != "awaiting_review":
             raise ValueError("Task must be awaiting_review")
         remaining = incomplete_children(conn, task_id)
         if remaining:
@@ -334,8 +347,11 @@ def verify(conn, project, task_id, reviewer, evidence, verification=None):
         conn.execute("UPDATE tasks SET status=?,updated_at=? WHERE id=?",(status,timestamp(),task_id))
         audit(conn,task_id,"verified",actor=reviewer,detail=json.dumps(evidence))
         if verification:
+            reviewed = json.dumps({"id": verification, "sha256": receipt_hash, "evidence_sha256": evidence_hashes})
+            if len(reviewed) > AUDIT_DETAIL_LIMIT:
+                raise ValueError("Review has too many or overly long evidence paths for its audit record")
             audit(conn, task_id, "verification_receipt", actor=reviewer,
-                  detail=json.dumps({"id": verification, "sha256": receipt_hash}))
+                  detail=reviewed)
         conn.commit()
         return status
     except Exception:
@@ -378,12 +394,36 @@ def approve(conn, task_id, actor, note):
         remaining = incomplete_children(conn, task_id)
         if remaining:
             raise ValueError(f"Delegated tasks still incomplete: {', '.join(remaining)}")
+        check_review_for_approval(conn, t)
         conn.execute("UPDATE tasks SET status='completed',updated_at=? WHERE id=?",(timestamp(),task_id))
         audit(conn,task_id,"approved",actor=actor,detail=note)
         conn.commit()
     except Exception:
         conn.rollback()
         raise
+
+
+def check_review_for_approval(conn, t):
+    from .readiness import project_for
+    from .verification import gate
+    project = project_for(conn)
+    row = conn.execute("SELECT detail FROM audit WHERE task_id=? AND event='verification_receipt' "
+                       "ORDER BY id DESC LIMIT 1", (t["id"],)).fetchone()
+    try:
+        if row is None:
+            gate(project, task=t)
+            return
+        reviewed = json.loads(row["detail"])
+        if not isinstance(reviewed, dict) or not all(isinstance(reviewed.get(key), str) for key in ("id", "sha256")):
+            raise ValueError("The recorded review receipt is invalid")
+        if gate(project, reviewed["id"], t) != reviewed["sha256"]:
+            raise ValueError("The receipt changed after review")
+        hashes = reviewed.get("evidence_sha256")
+        if hashes is not None and (not isinstance(hashes, dict) or review_evidence_hashes(project, hashes) != hashes):
+            raise ValueError("Review evidence changed after review")
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Approval requires fresh review evidence ({exc}). "
+                         "Rerun the checks and record a new task review before approving") from exc
 
 
 def retry(conn, task_id, actor, inspect_note=""):

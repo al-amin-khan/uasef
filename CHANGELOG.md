@@ -4,6 +4,7 @@
 
 - Commit a named verification suite and run it with `uasef verification run --task TASK-ID`.
 - Task review rejects unrelated, failed or stale receipts and requires nonempty review evidence.
+- Approval rechecks the reviewed receipt and evidence. Rerun checks and refresh the independent review when the current state has changed.
 
 ## Unreleased - Managed execution safety (VD-01)
 

@@ -90,8 +90,21 @@ Task review requires passing results for the entire suite, the same task and
 acceptance criteria, the same policy and clean commit, and nonempty review
 evidence. A receipt from an ad hoc command cannot satisfy a named suite.
 Existing boolean-only policies continue to accept commit-bound ad hoc receipts.
-Named receipts are local evidence. Protected CI and release promotion enforce
-their own checks in subsequent milestones.
+
+At `uasef task approve`, the receipt must still match the current state and the
+recorded review. For new reviews with a receipt, the evidence files must also
+match the contents recorded at review. If approval is blocked, run the checks
+again and use `task verify` with the new receipt and evidence. This refreshes
+the independent review while the task is awaiting approval. The approver can
+then retry `task approve`.
+
+While receipt-backed review is awaiting approval, the review remains in the
+local task audit and appears in `uasef task show`. UASEF exports the review to
+Git-backed project memory after approval, so the export itself does not
+invalidate the reviewed commit.
+
+Receipts are local evidence. Protected CI and release promotion enforce their
+own checks in subsequent milestones.
 
 ### Interruption recovery and runner acceptance
 
