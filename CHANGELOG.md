@@ -3,6 +3,7 @@
 ## Unreleased - Application CI (VD-03)
 
 - Run committed named checks in a clean CI checkout without local coordination state and publish a commit-bound JSON report.
+- Exercise a packaged SQLite work-order application in the committed CI suite.
 
 ## Unreleased - Required verification (VD-02)
 
