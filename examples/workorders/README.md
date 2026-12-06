@@ -47,5 +47,62 @@ checks which records survived. `release.json` binds the checked commit,
 verification report and artifact digest to those results.
 
 The GitHub workflow publishes the runnable archive and release manifest from
-an isolated runner. Use them as evidence for the reference workflow. Hosted
-staging, environment approval and release authorization are separate steps.
+an isolated runner. The hosted workflow uses those published files to promote
+the same archive.
+
+## Hosted staging
+
+Use a dedicated Linux staging account with SSH on port 22 and Python 3.10 or
+later. The work-order application runs as a CLI on this host. It keeps its data
+under `$HOME/.local/share/uasef/workorders-staging` between deployments.
+
+1. Install the receiver on the host from the reviewed `main` branch. Run these
+   commands as the staging account after the hosted workflow has merged.
+
+   ```bash
+   install -d -m 700 "$HOME/.local/lib"
+   git clone --branch main --single-branch https://github.com/al-amin-khan/uasef.git \
+     "$HOME/.local/lib/uasef-workorders"
+   ```
+
+   Use a dedicated deployment key. Restrict the key to the staging account and
+   the documented receiver command in `.github/workflows/workorders-staging.yml`.
+   Update the receiver from reviewed commits using fast-forward-only pulls.
+
+2. Use the `workorders-staging` GitHub Actions environment restricted to `main`.
+   When adopting this workflow in another repository, create the same
+   environment and branch restriction. Set environment variables
+   `WORKORDERS_STAGING_HOST` and `WORKORDERS_STAGING_USER`. Store the deployment
+   private key in `WORKORDERS_STAGING_SSH_KEY` and the host's verified
+   known-hosts entry in `WORKORDERS_STAGING_KNOWN_HOSTS`. Configure required
+   environment reviewers if an independent approver is available. The manual
+   dispatch is the release authorization for the solo-maintainer setup.
+
+3. Run **Work orders hosted staging** on `main`. Supply the successful
+   **Application verification** run ID for the selected commit. The workflow
+   also requires a successful **UASEF tests** run for that commit. It downloads
+   the archive and report by CI run ID, checks their hashes against the release
+   manifest, transfers the archive over pinned SSH, and publishes the host's
+   deployment receipt.
+
+The host serializes deployments in SQLite. It runs the installed archive's
+create, assign, and show journey against a snapshot, keeping smoke-test writes
+out of the persistent work-order database. A failed candidate leaves the last
+committed release active. For a controlled rollback drill, deploy a stable
+release first, then dispatch with a different verified candidate and enable
+`rollback_drill`. The host exercises that candidate and confirms the previous
+artifact still passes its smoke check after rollback.
+
+Inspect the active release on the host:
+
+```bash
+cd "$HOME/.local/lib/uasef-workorders"
+python3 -m examples.workorders.deploy_staging status \
+  --stage "$HOME/.local/share/uasef/workorders-staging"
+```
+
+Use the reported `artifact_path` with `python3 ... --database .../orders.sqlite3`
+to operate the deployed CLI. The host keeps a history of deployment receipts in
+`deployments.sqlite3`, including the application commit, verification and
+deployment run IDs, workflow actor, artifact hash, active release, and rollout
+result.
