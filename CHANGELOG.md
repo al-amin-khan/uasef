@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - Application CI (VD-03)
+
+- Run committed named checks in a clean CI checkout without local coordination state and publish a commit-bound JSON report.
+
 ## Unreleased - Required verification (VD-02)
 
 - Commit a named verification suite and run it with `uasef verification run --task TASK-ID`.

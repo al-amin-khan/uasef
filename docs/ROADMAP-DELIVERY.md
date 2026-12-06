@@ -103,8 +103,30 @@ local task audit and appears in `uasef task show`. UASEF exports the review to
 Git-backed project memory after approval, so the export itself does not
 invalidate the reviewed commit.
 
-Receipts are local evidence. Protected CI and release promotion enforce their
-own checks in subsequent milestones.
+Receipts are local evidence. Protected CI and release promotion have their own
+acceptance gates.
+
+### Run the same checks in application CI (VD-03)
+
+Run `uasef verification ci` after checking out the revision to test. It reads
+the committed named suite and writes a JSON report to standard output. It can
+run in an ordinary Git repository with no local UASEF task database. A failed
+command produces a report and a nonzero exit code. Invalid configuration or a
+dirty checkout fails before checks start. If redirecting the report to a file,
+write outside the checkout to keep the revision clean.
+
+The [GitHub Actions workflow](../.github/workflows/application-verification.yml)
+demonstrates this with UASEF's own checks. Applications can use the same layout
+with their installed UASEF release and their own named commands. The workflow
+tests the checkout's exact SHA, including the synthetic merge revision when
+GitHub supplies one, and publishes per-check statuses, exit codes and the policy
+digest. The JSON report carries no command output, arguments or credentials.
+
+After the workflow has run successfully on a pull request, configure the
+`application-verification` status check from GitHub Actions as required on the
+target branch. Remove paths that let ordinary changes bypass the check and verify
+with a PR that deliberately fails a named test. Review changes to the workflow
+and policy like application code. See [GitHub's required status check documentation](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
 
 ### Interruption recovery and runner acceptance
 
