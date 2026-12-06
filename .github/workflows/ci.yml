@@ -2,6 +2,7 @@ name: UASEF tests
 on:
   push:
   pull_request:
+  merge_group:
 jobs:
   package:
     permissions:
@@ -53,3 +54,19 @@ jobs:
         run: python -m pip install -e .
       - name: Unit tests
         run: python -m unittest discover -s tests -v
+  framework-verification:
+    name: framework-verification
+    needs: [package, live-git-tools, test]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    env:
+      PACKAGE_RESULT: ${{ needs.package.result }}
+      GIT_TOOLS_RESULT: ${{ needs.live-git-tools.result }}
+      TEST_RESULT: ${{ needs.test.result }}
+    steps:
+      - name: Require every framework job group to pass
+        run: |
+          printf 'Packaging: %s\nLive Git tools: %s\nTests: %s\n' "$PACKAGE_RESULT" "$GIT_TOOLS_RESULT" "$TEST_RESULT"
+          test "$PACKAGE_RESULT" = success && test "$GIT_TOOLS_RESULT" = success && test "$TEST_RESULT" = success

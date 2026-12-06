@@ -122,11 +122,38 @@ tests the checkout's exact SHA, including the synthetic merge revision when
 GitHub supplies one, and publishes per-check statuses, exit codes and the policy
 digest. The JSON report carries no command output, arguments or credentials.
 
-After the workflow has run successfully on a pull request, configure the
-`application-verification` status check from GitHub Actions as required on the
-target branch. Remove paths that let ordinary changes bypass the check and verify
-with a PR that deliberately fails a named test. Review changes to the workflow
-and policy like application code. See [GitHub's required status check documentation](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
+### Audit GitHub merge protection
+
+The UASEF repository exposes two stable check names. `application-verification`
+covers the committed suite and staging rehearsal. `framework-verification`
+requires every framework test, package and live Git job group to pass. The
+aggregate job runs after its dependencies even when a group fails or is skipped.
+
+After both checks have reported on GitHub, configure classic branch protection
+for the target branch. Require a pull request, require both checks from GitHub
+Actions, and require branches to be up to date before merging. Enforce the
+protection for administrators, leave pull request bypass lists empty, and keep
+force pushes and deletions disabled. A solo maintainer can require zero approving
+reviews. Set a higher minimum when an independent reviewer is available.
+
+Run the read-only audit using an authenticated `gh` session with Administration
+read permission. The App ID in this example was observed on the reference
+repository's successful GitHub Actions check. Teams can confirm their App ID in
+the check-run API response before configuring it.
+
+```bash
+python scripts/audit_github_branch_protection.py --repo al-amin-khan/uasef --branch main --app-id 15368
+```
+
+The JSON report exits `0` for `PASS`, `1` for `FAIL`, and `2` for `UNVERIFIED`.
+It audits classic protection on GitHub.com. If the repository uses rulesets,
+inspect the effective rules and bypass actors separately. To demonstrate merge
+blocking after setup, use a disposable PR with a deliberately failing named
+test and confirm GitHub blocks merging. Review changes to the workflow and
+verification policy as part of code review.
+
+[GitHub branch protection API](https://docs.github.com/en/rest/branches/branch-protection)
+· [Required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
 
 ### Interruption recovery and runner acceptance
 

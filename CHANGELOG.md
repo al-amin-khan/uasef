@@ -5,6 +5,7 @@
 - Run committed named checks in a clean CI checkout without local coordination state and publish a commit-bound JSON report.
 - Exercise a packaged SQLite work-order application in the committed CI suite.
 - Publish the reference archive and release manifest after disposable staging verifies artifact identity, rollout recovery and database restore.
+- Expose a stable aggregate framework check and audit classic GitHub branch protection for both required checks.
 
 ## Unreleased - Required verification (VD-02)
 
