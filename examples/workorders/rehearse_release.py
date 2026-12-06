@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from time import monotonic
 from zipfile import ZipFile, ZipInfo
 
 
@@ -124,18 +125,28 @@ def copy_database(source, destination):
             original.backup(copy)
 
 
-def rehearse_restore(stage, artifact):
+def measure_restore(stage, artifact):
     source = stage / "orders.sqlite3"
     backup = stage / "backup.sqlite3"
     restored = stage / "restored.sqlite3"
     expected = smoke(artifact, source)
+    snapshot_started = monotonic()
     copy_database(source, backup)
     newer = run(artifact, source, "create", "Added after backup")
+    failure_at = monotonic()
     copy_database(backup, restored)
     recovered = run(artifact, restored, "show", str(expected["id"]))
-    if recovered != expected or invoke(artifact, restored, "show", str(newer["id"])).returncode == 0:
+    absent = invoke(artifact, restored, "show", str(newer["id"]))
+    if (recovered != expected or absent.returncode == 0
+            or f"Work order {newer['id']} does not exist" not in absent.stderr):
         raise RuntimeError("Database restore did not recover the expected snapshot")
-    return recovered
+    return recovered, {"status": "PASS", "restore_seconds": round(monotonic() - failure_at, 6),
+                       "snapshot_age_at_failure_seconds": round(failure_at - snapshot_started, 6),
+                       "verified_order_id": recovered["id"], "post_backup_orders_absent": 1}
+
+
+def rehearse_restore(stage, artifact):
+    return measure_restore(stage, artifact)[0]
 
 
 def rehearse(stage, source, inputs):

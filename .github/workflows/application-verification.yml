@@ -47,3 +47,13 @@ jobs:
             ${{ runner.temp }}/workorders-stage/workorders.pyz
             ${{ runner.temp }}/workorders-stage/release.json
           if-no-files-found: error
+      - name: Rehearse staging health and recovery
+        run: |
+          python -m examples.workorders.operate_staging rehearse \
+            --release-dir "$RUNNER_TEMP/workorders-stage" > "$RUNNER_TEMP/workorders-operations.json"
+      - name: Publish the operations rehearsal
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: workorders-operations
+          path: ${{ runner.temp }}/workorders-operations.json
+          if-no-files-found: error

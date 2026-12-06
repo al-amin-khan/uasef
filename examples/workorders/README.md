@@ -106,3 +106,32 @@ to operate the deployed CLI. The host keeps a history of deployment receipts in
 `deployments.sqlite3`, including the application commit, verification and
 deployment run IDs, workflow actor, artifact hash, active release, and rollout
 result.
+
+## Operations and recovery
+
+Run the health command on the staging host from the receiver checkout:
+
+```bash
+python3 -m examples.workorders.operate_staging health \
+  --stage "$HOME/.local/share/uasef/workorders-staging"
+```
+
+The check identifies the active release, verifies the archive digest before
+executing it, checks SQLite, and runs WO-001 on a database snapshot. A failure
+returns exit status `1` and a JSON alert with its check ID, release identity
+when available, and the first recovery action. The staging maintainer owns the
+response. Wire this command into the host's monitoring when the staging target
+is configured, and route failing results to that maintainer.
+
+For an integrity alert, pause deployment and application use during maintenance.
+Match the reported commit and digest to the successful deployment receipt.
+Preserve the affected archive separately, then redeploy the verified CI archive
+and rerun health. For a database alert, preserve the live database and validate
+a backup in a separate database before replacing any live data.
+
+Application CI publishes `workorders-operations.json`. The drill corrupts an
+archive in a disposable stage, checks the alert, and restores the verified bytes.
+It then demonstrates SQLite recovery in a separate database. The report measures
+restore plus verification time and elapsed time from snapshot start to the
+simulated failure. It verifies the assigned order survived and records that one
+post-backup order was absent. These observations apply to the synthetic drill.
