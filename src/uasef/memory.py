@@ -257,6 +257,7 @@ def sync(project):
         return
     with closing(sqlite3.connect(dbpath.as_uri() + "?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
+        conn.execute("BEGIN")
         # Memory export is read-only and may precede execution-schema migration.
         columns = {r["name"] for r in conn.execute("PRAGMA table_info(tasks)")}
         fields = ["id", "title", "status", "acceptance", "dependencies"]
@@ -264,13 +265,23 @@ def sync(project):
                               ("design_task_id", "NULL"), ("design_waiver", "''"),
                               ("readiness_scope", "'{\"kind\":\"implementation\"}'"), ("max_attempts", "3")):
             fields.append(name if name in columns else f"{default} AS {name}")
+        # Defer exporting review records until approval so their own write does
+        # not invalidate the clean commit against which approval rechecks them.
+        pending_reviews = {r[0] for r in conn.execute(
+            "SELECT id FROM tasks WHERE status='awaiting_approval' AND EXISTS "
+            "(SELECT 1 FROM audit WHERE task_id=tasks.id AND event='verification_receipt')"
+        )}
         for t in conn.execute("SELECT " + ",".join(fields) + " FROM tasks"):
+            if t["id"] in pending_reviews:
+                continue
             snap = dict(t)
             digest = hashlib.sha256(json.dumps(snap, sort_keys=True).encode()).hexdigest()
             version = conn.execute("SELECT max(id) FROM audit WHERE task_id=?", (t["id"],)).fetchone()[0]
             capture(f"execution-task:{version}:" + digest, "task", t["title"],
                     f"{t['id']}: {t['status']}; acceptance: {t['acceptance']}"[:MAX_TEXT], task=t["id"], data=snap)
         for e in conn.execute("SELECT * FROM audit ORDER BY id"):
+            if e["task_id"] in pending_reviews and e["event"] in ("verified", "verification_receipt"):
+                continue
             snap = dict(e)
             digest = hashlib.sha256(json.dumps(snap, sort_keys=True).encode()).hexdigest()
             capture("execution-audit:" + digest, "event", e["event"], e["detail"] or e["event"],
