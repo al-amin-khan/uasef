@@ -65,6 +65,8 @@ def smoke(artifact, database):
     if run(artifact, database, "migrate") != {"schema_version": 1}:
         raise RuntimeError("Unexpected work-order schema")
     order = run(artifact, database, "create", "Replace filter")
+    if not isinstance(order, dict) or type(order.get("id")) is not int or order["id"] < 1:
+        raise RuntimeError("The staged artifact did not return a work-order ID")
     order_id = str(order["id"])
     run(artifact, database, "assign", order_id, "Sam")
     expected = {"id": order["id"], "title": "Replace filter", "assignee": "Sam"}

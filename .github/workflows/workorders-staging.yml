@@ -1,0 +1,119 @@
+name: Work orders hosted staging
+on:
+  workflow_dispatch:
+    inputs:
+      release_run:
+        description: Successful Application verification run ID for the selected main commit
+        required: true
+        type: string
+      rollback_drill:
+        description: Smoke-test a different verified candidate and intentionally roll back
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: workorders-hosted-staging
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: workorders-staging
+    env:
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Verify both workflows for the selected main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ inputs.release_run }}
+        run: |
+          [[ "$RELEASE_RUN" =~ ^[1-9][0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
+              .head_repository.full_name == $repo and .path == ".github/workflows/application-verification.yml"
+              and .event == "push" and .head_branch == "main" and .head_sha == $sha
+              and .status == "completed" and .conclusion == "success"' > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=1" |
+            jq -e --arg sha "$GITHUB_SHA" '
+              .workflow_runs[0] | .head_sha == $sha and .head_branch == "main"
+              and .status == "completed" and .conclusion == "success"' > /dev/null
+          gh run download "$RELEASE_RUN" --repo "$GITHUB_REPOSITORY" --name workorders-release \
+            --dir "$RUNNER_TEMP/verified-release"
+          gh run download "$RELEASE_RUN" --repo "$GITHUB_REPOSITORY" --name application-verification \
+            --dir "$RUNNER_TEMP/verified-report"
+      - name: Package the checked artifact for transfer
+        env:
+          RELEASE_RUN: ${{ inputs.release_run }}
+          ROLLBACK_DRILL: ${{ inputs.rollback_drill }}
+        run: |
+          drill=()
+          if [[ "$ROLLBACK_DRILL" == true ]]; then drill+=(--rollback-drill); fi
+          python -m examples.workorders.deploy_staging prepare \
+            --release-dir "$RUNNER_TEMP/verified-release" \
+            --report "$RUNNER_TEMP/verified-report/application-verification.json" \
+            --ci-run "$RELEASE_RUN" --deployment-run "$GITHUB_RUN_ID" --actor "$GITHUB_ACTOR" \
+            "${drill[@]}" > "$RUNNER_TEMP/staging-bundle.json"
+      - name: Promote on the pinned staging host
+        env:
+          STAGING_HOST: ${{ vars.WORKORDERS_STAGING_HOST }}
+          STAGING_USER: ${{ vars.WORKORDERS_STAGING_USER }}
+          STAGING_KEY: ${{ secrets.WORKORDERS_STAGING_SSH_KEY }}
+          STAGING_KNOWN_HOSTS: ${{ secrets.WORKORDERS_STAGING_KNOWN_HOSTS }}
+        run: |
+          : "${STAGING_HOST:?Set the staging hostname on the deployment environment}"
+          : "${STAGING_USER:?Set the staging account on the deployment environment}"
+          : "${STAGING_KEY:?Set the staging SSH key on the deployment environment}"
+          : "${STAGING_KNOWN_HOSTS:?Set the pinned host key on the deployment environment}"
+          [[ "$STAGING_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$STAGING_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/workorders-ssh.XXXXXXXX")
+          trap 'rm -f -- "$keys/key" "$keys/known_hosts"; rmdir -- "$keys"' EXIT
+          printf '%s\n' "$STAGING_KEY" > "$keys/key"
+          printf '%s\n' "$STAGING_KNOWN_HOSTS" > "$keys/known_hosts"
+          unset STAGING_KEY STAGING_KNOWN_HOSTS
+          status=0
+          ssh -T -F /dev/null -i "$keys/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
+            -o "UserKnownHostsFile=$keys/known_hosts" -o ClearAllForwardings=yes \
+            -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 \
+            -- "$STAGING_USER@$STAGING_HOST" \
+            'cd "$HOME/.local/lib/uasef-workorders" && python3 -m examples.workorders.deploy_staging receive --stage "$HOME/.local/share/uasef/workorders-staging"' \
+            < "$RUNNER_TEMP/staging-bundle.json" > "$RUNNER_TEMP/host-response.json" || status=$?
+          if [[ -s "$RUNNER_TEMP/host-response.json" ]]; then
+            mv "$RUNNER_TEMP/host-response.json" "$RUNNER_TEMP/hosted-staging-receipt.json"
+          fi
+          test "$status" -eq 0
+          jq -e --slurpfile bundle "$RUNNER_TEMP/staging-bundle.json" '
+            .commit == $bundle[0].commit and .artifact_sha256 == $bundle[0].artifact_sha256
+            and .ci_run == $bundle[0].ci_run and .rollback_drill == $bundle[0].rollback_drill
+            and .deployment_run == $bundle[0].deployment_run and .actor == $bundle[0].actor
+            and .policy_sha256 == $bundle[0].policy_sha256 and .verification_sha256 == $bundle[0].verification_sha256
+            and .environment == "hosted-staging" and .requirement == "WO-001" and .smoke == "PASS"
+            and (if .rollback_drill then
+              .outcome == "ROLLED_BACK" and (.active_release.artifact_sha256 | type == "string")
+              and .active_release.artifact_sha256 != .artifact_sha256
+            else
+              .outcome == "PROMOTED" and .active_release.artifact_sha256 == .artifact_sha256
+              and .active_release.commit == .commit
+            end)
+            ' "$RUNNER_TEMP/hosted-staging-receipt.json" > /dev/null
+      - name: Publish the deployment receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hosted-staging-receipt
+          path: ${{ runner.temp }}/hosted-staging-receipt.json
+          if-no-files-found: ignore

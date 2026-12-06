@@ -6,6 +6,7 @@
 - Exercise a packaged SQLite work-order application in the committed CI suite.
 - Publish the reference archive and release manifest after disposable staging verifies artifact identity, rollout recovery and database restore.
 - Expose a stable aggregate framework check and audit classic GitHub branch protection for both required checks.
+- Add a manual hosted work-order staging workflow with verified artifact transfer, transactional promotion and rollback receipts.
 
 ## Unreleased - Required verification (VD-02)
 
