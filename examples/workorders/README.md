@@ -25,3 +25,27 @@ input failures and refusal to migrate a newer database schema.
 ```bash
 python -m unittest discover -s examples/workorders/tests -v
 ```
+
+## Release rehearsal
+
+From a clean checkout with this version of UASEF installed, run the committed
+application checks, then build and promote the work-order artifact into a new
+disposable staging directory:
+
+```bash
+output=$(mktemp -d)
+uasef verification ci > "$output/application-verification.json"
+python examples/workorders/rehearse_release.py \
+  --report "$output/application-verification.json" --output "$output/staging"
+```
+
+The script requires the verification report for the current commit and policy.
+It builds the artifact from that commit, verifies the copied bytes, and runs
+WO-001. It attempts a deliberately unhealthy rollout and restores the previous
+active artifact, then restores a SQLite backup to a separate database and
+checks which records survived. `release.json` binds the checked commit,
+verification report and artifact digest to those results.
+
+The GitHub workflow publishes the runnable archive and release manifest from
+an isolated runner. Use them as evidence for the reference workflow. Hosted
+staging, environment approval and release authorization are separate steps.
