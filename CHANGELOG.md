@@ -7,6 +7,7 @@
 - Publish the reference archive and release manifest after disposable staging verifies artifact identity, rollout recovery and database restore.
 - Expose a stable aggregate framework check and audit classic GitHub branch protection for both required checks.
 - Add a manual hosted work-order staging workflow with verified artifact transfer, transactional promotion and rollback receipts.
+- Report staging health and publish an isolated alert and measured database recovery drill in application CI.
 
 ## Unreleased - Required verification (VD-02)
 
