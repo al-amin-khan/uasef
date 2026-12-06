@@ -9,7 +9,7 @@ and remaining acceptance work. The full milestone is not complete.
 | VD-00 Consolidation | Complete | PR #8 merged; all 10 CI jobs passed at 87f9eb2 |
 | VD-01 Coordinator correctness | Complete on acceptance of PR #11 | PR #9 failure/cycle fixes; PR #10 readiness; PR #11 cancellation, ownership, bounded attempts/output and environment restrictions |
 | VD-02 Required verification | In progress | Named receipts bind checks to the task, acceptance, policy and commit. Local approval rechecks the reviewed receipt and evidence. Merge/release enforcement and real-provider acceptance remain open. |
-| VD-03 Protected CI | In progress | Application verification runs the committed suite without local state and publishes a commit-bound report. Enabling required repository checks and verifying merge blocking remain open. |
+| VD-03 Protected CI | In progress | Application and aggregate framework checks provide stable status names. The classic branch protection audit checks the live GitHub policy. Enabling protection and demonstrating merge blocking remain open. |
 | VD-04 Release path | In progress | The [work-order reference application](../examples/workorders/README.md) publishes an artifact and manifest after a disposable staging smoke test and rollback rehearsal. Hosted staging and environment approval remain open. |
 | VD-05 Operations | In progress | The staging rehearsal exercises SQLite backup and restore. Alert drills, state and instruction reconciliation, and the operational baseline remain open. |
 | VD-06 Web quality | Planned | Conditional executable SEO, accessibility and performance checks |
