@@ -308,7 +308,6 @@ def incomplete_children(conn, task_id):
 
 def verify(conn, project, task_id, reviewer, evidence, verification=None):
     from .verification import gate
-    receipt_hash = gate(project, verification)
     if not reviewer.strip() or reviewer.strip().lower() == "agent":
         raise ValueError("Specify the named reviewer; this is a local assertion, not authenticated")
     if not evidence:
@@ -316,7 +315,8 @@ def verify(conn, project, task_id, reviewer, evidence, verification=None):
     from .executor import safe_document
     base = Path(project).resolve()
     for rel in evidence:
-        safe_document(base, rel)
+        if not safe_document(base, rel).read_bytes().strip():
+            raise ValueError(f"Review evidence is empty: {rel}")
     conn.execute("BEGIN IMMEDIATE")
     try:
         t = task(conn,task_id)
@@ -329,6 +329,7 @@ def verify(conn, project, task_id, reviewer, evidence, verification=None):
         manual = conn.execute("SELECT actor FROM audit WHERE task_id=? AND event='manual_submitted' ORDER BY id DESC LIMIT 1",(task_id,)).fetchone()
         if (last and reviewer.casefold() == last["profile"].casefold()) or (manual and reviewer.casefold() == manual["actor"].casefold()):
             raise ValueError("The execution profile or submitting actor cannot claim independent review")
+        receipt_hash = gate(project, verification, t)
         status = "awaiting_approval" if t["needs_approval"] else "completed"
         conn.execute("UPDATE tasks SET status=?,updated_at=? WHERE id=?",(status,timestamp(),task_id))
         audit(conn,task_id,"verified",actor=reviewer,detail=json.dumps(evidence))

@@ -59,6 +59,42 @@ The gate applies when task review is recorded; use protected CI for merge/releas
 enforcement. Later memory exports can dirty the tree, requiring a new checkpoint
 and verification before another gated review.
 
+### Named required checks (VD-02)
+
+For stricter task review, commit `.uasef/verification-policy.json` with a named
+suite. Replace these example commands with checks that cover your application.
+
+```json
+{
+  "required": true,
+  "checks": {
+    "unit": {"argv": ["python", "-m", "unittest", "discover", "-s", "tests/unit"]},
+    "integration": {"argv": ["python", "-m", "unittest", "discover", "-s", "tests/integration"], "timeout": 120}
+  }
+}
+```
+
+```powershell
+uasef verification run --task API-001
+uasef verification check VER-ID
+uasef task verify API-001 --reviewer qa --evidence docs/review.md --verification VER-ID
+```
+
+`--task` takes the suite exclusively from the committed policy and runs all
+named checks in name order. Each command runs from the repository root with
+a default timeout of 300 seconds. Review the policy as executable code before
+running it. A repository change during a check stops subsequent checks, which
+are recorded as `NOT_RUN`. The receipt records exit codes without command output.
+
+Task review requires passing results for the entire suite, the same task and
+acceptance criteria, the same policy and clean commit, and nonempty review
+evidence. A receipt from an ad hoc command cannot satisfy a named suite.
+Existing boolean-only policies continue to accept commit-bound ad hoc receipts.
+Named receipts are local evidence. Protected CI and release promotion enforce
+their own checks in subsequent milestones.
+
+### Interruption recovery and runner acceptance
+
 Recovery already marks expired running leases failed instead of silently rerunning
 work. Tests now exercise abrupt process exit, repeated recovery, rejecting stale
 worker completion and issuing a new lease on retry. Inspect workers/worktrees
