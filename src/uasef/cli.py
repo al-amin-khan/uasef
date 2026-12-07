@@ -434,6 +434,8 @@ def main(argv=None):
     from .verification import attach as attach_verification
     attach_verification(sub)
     instruction_resources.attach(sub)
+    from .web_quality import attach as attach_web_quality
+    attach_web_quality(sub)
     from .doctor import run as doctor
     q = sub.add_parser("doctor", help="Read-only setup and project diagnostics")
     q.add_argument("--project", default=".")

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - Web quality (VD-06)
+
+- Check declared web routes for status, redirects, source HTML metadata, sitemap URLs, and HTTP response budgets.
+
 ## Unreleased - Guided setup (VD-07)
 
 - Save and resume opt-in guided intake drafts and edit individual answers before creating the project.
