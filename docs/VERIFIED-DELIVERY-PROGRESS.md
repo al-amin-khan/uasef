@@ -13,7 +13,7 @@ and remaining acceptance work. The full milestone is not complete.
 | VD-04 Release path | In progress | The [work-order reference application](../examples/workorders/README.md) publishes an artifact after the disposable rehearsal. A manual workflow can promote the same verified archive to a persistent Linux host. Configuring the host and proving a hosted rollout and rollback remain open. |
 | VD-05 Operations | In progress | CI rehearses alerts and SQLite recovery. Inception updates are atomic, and the resources CLI reconciles reviewed instruction changes. The [staging runbook](runbooks/workorders-staging.md) proposes the operational baseline. Owner and target confirmation, hosted alert delivery and restore, and operating costs remain open. |
 | VD-06 Web quality | Planned | Conditional executable SEO, accessibility and performance checks |
-| VD-07 Usability / final demonstration | Planned | Resumable intake and full reference-application acceptance |
+| VD-07 Usability / final demonstration | In progress | Guided setup supports resumable drafts and targeted edits. Conditional questions and full reference-application acceptance remain open. |
 
 ## Completed baseline
 

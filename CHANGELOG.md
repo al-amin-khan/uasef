@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - Guided setup (VD-07)
+
+- Save and resume opt-in guided intake drafts and edit individual answers before creating the project.
+
 ## Unreleased - Operations and maintenance (VD-05)
 
 - Serialize inception CLI updates and replace the JSON state atomically. Exercise interrupted writes and supported upgrades with legacy task and audit history.

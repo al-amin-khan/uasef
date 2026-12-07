@@ -25,21 +25,21 @@ def require_state(target):
 
 
 @contextmanager
-def writer_lock(target):
+def writer_lock(target, *, lock_name=LOCK_FILE, description="inception state"):
     target.parent.mkdir(parents=True, exist_ok=True)
     # SQLite releases the OS lock when the connection closes or the process dies.
     # This file holds no project state and must keep the same identity for all writers.
     try:
-        connection = sqlite3.connect(target.with_name(LOCK_FILE), isolation_level=None, timeout=15)
+        connection = sqlite3.connect(target.with_name(lock_name), isolation_level=None, timeout=15)
     except sqlite3.Error as exc:
-        raise ValueError(f"Cannot open inception state lock: {exc}") from exc
+        raise ValueError(f"Cannot open {description} lock: {exc}") from exc
     with closing(connection) as conn:
         try:
             conn.execute("BEGIN IMMEDIATE")
         except sqlite3.Error as exc:
             if getattr(exc, "sqlite_errorname", None) == "SQLITE_BUSY" or str(exc) == "database is locked":
-                raise ValueError("Another command is updating inception state. Retry when it finishes.") from exc
-            raise ValueError(f"Cannot lock inception state: {exc}") from exc
+                raise ValueError(f"Another command is updating {description}. Retry when it finishes.") from exc
+            raise ValueError(f"Cannot lock {description}: {exc}") from exc
         yield
 
 
