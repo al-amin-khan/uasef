@@ -11,7 +11,7 @@ and remaining acceptance work. The full milestone is not complete.
 | VD-02 Required verification | In progress | Named receipts bind checks to the task, acceptance, policy and commit. Local approval rechecks the reviewed receipt and evidence. Merge/release enforcement and real-provider acceptance remain open. |
 | VD-03 Protected CI | In progress | Both GitHub Actions checks are required on `main`, including for administrators. [PR #18](https://github.com/al-amin-khan/uasef/pull/18) confirmed a failed application check blocks merging. Dependency and workflow maintenance remain ongoing. |
 | VD-04 Release path | In progress | The [work-order reference application](../examples/workorders/README.md) publishes an artifact after the disposable rehearsal. A manual workflow can promote the same verified archive to a persistent Linux host. Configuring the host and proving a hosted rollout and rollback remain open. |
-| VD-05 Operations | In progress | Staging health emits actionable JSON, and CI publishes an isolated integrity alert and measured SQLite restore drill. Hosted alert routing, state and instruction reconciliation, and the operational baseline remain open. |
+| VD-05 Operations | In progress | Staging health emits actionable JSON, and CI publishes an isolated integrity alert and measured SQLite restore drill. Inception CLI updates are serialized and atomic. Upgrade tests protect legacy tasks and audit history. Hosted alert routing, instruction reconciliation, and the operational baseline remain open. |
 | VD-06 Web quality | Planned | Conditional executable SEO, accessibility and performance checks |
 | VD-07 Usability / final demonstration | Planned | Resumable intake and full reference-application acceptance |
 

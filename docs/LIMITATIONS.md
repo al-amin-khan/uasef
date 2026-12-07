@@ -3,7 +3,7 @@
 UASEF 0.2 is an engineering-method starter plus a local task orchestration engine. It can dispatch external CLI agents via explicit subprocess opt-in, but does not autonomously ask discovery questions, browse, enforce security policies inside other agents, authenticate real users, validate engineering correctness, or deploy applications. See `docs/ORCHESTRATION.md`.
 
 ## State and approval
-- `.uasef/state.json` is a mutable text file; concurrent edits are unsafe.
+- Use the same current UASEF CLI for all inception writers on a local filesystem. The CLI locks the project through each update and atomically replaces `.uasef/state.json`. Manual edits, older CLI writers and syncing the project across machines bypass that protection. Keep the local `.uasef/inception-lock.sqlite3` file in place while commands are running.
 - `approve` verifies note length and state, but does **not** authenticate a human. Require protected branches/environment approvals when connecting real deployments.
 - `complete` performs superficial artifact presence/placeholder checks. It does not validate research truth, semantic coherence, OWASP compliance, or project readiness.
 - External source research requires a suitable network-enabled research tool or human verification; answers must never fabricate it.
