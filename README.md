@@ -66,6 +66,9 @@ a proportional complexity review. Public web content also follows the
 [SEO policy](policies/seo.md); internal apps and non-web projects can mark it not
 applicable. These are agent/reviewer instructions, not an automatic quality or SEO scanner.
 
+Use [web route verification](docs/WEB-QUALITY.md) to check the HTTP responses,
+source metadata, and declared budgets of a running web application.
+
 `uasef upgrade --project <path>` adds missing files and preserves existing instructions.
 UASEF tracks bundled policy files, canonical skills, and installed Claude skill copies
 in `.uasef/instruction-resources.json`. Commit this manifest with the project instructions

@@ -12,7 +12,7 @@ and remaining acceptance work. The full milestone is not complete.
 | VD-03 Protected CI | In progress | Both GitHub Actions checks are required on `main`, including for administrators. [PR #18](https://github.com/al-amin-khan/uasef/pull/18) confirmed a failed application check blocks merging. Dependency and workflow maintenance remain ongoing. |
 | VD-04 Release path | In progress | The [work-order reference application](../examples/workorders/README.md) publishes an artifact after the disposable rehearsal. A manual workflow can promote the same verified archive to a persistent Linux host. Configuring the host and proving a hosted rollout and rollback remain open. |
 | VD-05 Operations | In progress | CI rehearses alerts and SQLite recovery. Inception updates are atomic, and the resources CLI reconciles reviewed instruction changes. The [staging runbook](runbooks/workorders-staging.md) proposes the operational baseline. Owner and target confirmation, hosted alert delivery and restore, and operating costs remain open. |
-| VD-06 Web quality | Planned | Conditional executable SEO, accessibility and performance checks |
+| VD-06 Web quality | In progress | [Web route verification](WEB-QUALITY.md) checks HTTP responses, source metadata, declared sitemap URLs, and response budgets. Browser accessibility and performance, applicable structured data and language alternatives, and live search evidence remain open. |
 | VD-07 Usability / final demonstration | In progress | Guided setup supports resumable drafts and targeted edits. Conditional questions and full reference-application acceptance remain open. |
 
 ## Completed baseline
