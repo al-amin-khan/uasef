@@ -13,6 +13,8 @@ import re
 import shutil
 import sys
 
+from .inception_state import LOCAL_IGNORES, require_state, serialize_update, state_path, write_json, writer_lock
+
 VERSION = "0.4.0"
 TASK_RE = re.compile(r"^INIT-0(?:0[1-9]|1[0-6])$")
 SLUG_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
@@ -40,21 +42,13 @@ def read_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def write_json(path, data):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
-def state_path(project):
-    return Path(project).resolve() / ".uasef" / "state.json"
-
-
 def load(project):
     target = state_path(project)
-    if not target.is_file():
-        raise ValueError(f"Not a UASEF project: {target.parent}. Run 'uasef init <path>' first.")
-    return read_json(target)
+    require_state(target)
+    state = read_json(target)
+    if not isinstance(state, dict) or type(state.get("schema_version")) is not int or state["schema_version"] != 1:
+        raise ValueError("Unsupported or malformed inception state schema")
+    return state
 
 
 def save(project, state):
@@ -141,14 +135,20 @@ def init(args):
         from .intake import collect
         if not collect(args):
             return 0
-    root = framework_root()
     p = Path(args.path).resolve()
     sp = state_path(p)
     if sp.exists():
         raise ValueError("Project already initialized; refusing to overwrite task state.")
     if p.exists() and any(p.iterdir()) and not args.existing:
         raise ValueError("Target is not empty. Pass --existing to add UASEF safely without overwriting files.")
-    p.mkdir(parents=True, exist_ok=True)
+    with writer_lock(sp):
+        if sp.exists():
+            raise ValueError("Project already initialized; refusing to overwrite task state.")
+        initialize_project(p, args)
+
+
+def initialize_project(p, args):
+    root = framework_root()
     name = args.name or p.name
     if getattr(args, "git_hooks", False):
         copy_if_missing(root / "lefthook.yml", p / "lefthook.yml")
@@ -198,7 +198,7 @@ def init(args):
     log(state, "init", note=f"adapter={args.adapter}")
     # Execution state is project-local and deliberately excluded from Git by default.
     write_if_missing(p / ".uasef" / "runners.json", (root / "templates" / "runners.json").read_text(encoding="utf-8"))
-    write_if_missing(p / ".uasef" / ".gitignore", "orchestration.sqlite3*\nruns/\nworktrees/\nsessions/\nverification/\nmemory-search.sqlite3*\n")
+    install_project_ignores(p)
     save(p, state)
     from .memory import initialize, sync
     initialize(p, idea)
@@ -206,15 +206,27 @@ def init(args):
     print(f"Initialized {name} at {p}\nStart with: uasef next --project {p}")
 
 
+def install_project_ignores(project):
+    ignored = project / ".uasef" / ".gitignore"
+    write_if_missing(ignored, "orchestration.sqlite3*\nruns/\nworktrees/\n")
+    existing = ignored.read_text(encoding="utf-8").splitlines()
+    additions = [pattern for pattern in ("sessions/", "verification/", "memory-search.sqlite3*", *LOCAL_IGNORES)
+                 if pattern not in existing]
+    if additions:
+        with ignored.open("a", encoding="utf-8") as stream:
+            stream.write("\n" + "\n".join(additions) + "\n")
+
+
+@serialize_update
 def upgrade(args):
     """Install missing tools into an existing supported project without clobbering."""
     root = framework_root()
     p = Path(args.project).resolve()
     state = load(p)
-    if getattr(args, "git_hooks", False):
-        copy_if_missing(root / "lefthook.yml", p / "lefthook.yml")
     if state.get("framework_version") not in ("0.1.0", "0.2.0", "0.3.0", "0.4.0"):
         raise ValueError("Unsupported source framework version; review upgrade manually")
+    if getattr(args, "git_hooks", False):
+        copy_if_missing(root / "lefthook.yml", p / "lefthook.yml")
     for policy in (root / "policies").glob("*.md"):
         copy_if_missing(policy, p / ".uasef" / "policies" / policy.name)
     for role in (root / "agents").glob("*.md"):
@@ -226,13 +238,7 @@ def upgrade(args):
     if args.adapter != "codex":
         install_adapter(root,p,args.adapter)
     write_if_missing(p / ".uasef" / "runners.json", (root / "templates" / "runners.json").read_text(encoding="utf-8"))
-    write_if_missing(p / ".uasef" / ".gitignore", "orchestration.sqlite3*\nruns/\nworktrees/\nsessions/\n")
-    ignored=p / ".uasef" / ".gitignore"
-    for pattern in ("verification/", "memory-search.sqlite3*"):
-        if pattern not in ignored.read_text(encoding="utf-8").splitlines():
-            with ignored.open("a", encoding="utf-8") as f: f.write("\n" + pattern + "\n")
-    if "sessions/" not in ignored.read_text(encoding="utf-8").splitlines():
-        with ignored.open("a", encoding="utf-8") as f: f.write("\nsessions/\n")
+    install_project_ignores(p)
     state["framework_version"] = VERSION
     log(state, "framework_upgrade", note="New files copied without replacing customized agent instructions")
     save(p,state)
@@ -266,6 +272,7 @@ def next_tasks(args):
             print(f"READY {item['id']} {item['title']} [role: {item['role']}]\n  Outputs: {', '.join(item['outputs'])}")
 
 
+@serialize_update
 def start(args):
     state = load(args.project)
     item = step(state, args.id)
@@ -293,6 +300,7 @@ def check_outputs(project, outputs):
     return errors
 
 
+@serialize_update
 def complete(args):
     state = load(args.project)
     item = step(state, args.id)
@@ -307,15 +315,17 @@ def complete(args):
     item["evidence"] = args.evidence or []
     if item["approval_required"]:
         item["status"] = "awaiting_approval"
-        print(f"{item['id']} ready for human review. After reviewing artifacts: uasef approve {item['id']} --note 'reason'")
+        message = f"{item['id']} ready for human review. After reviewing artifacts: uasef approve {item['id']} --note 'reason'"
     else:
         item["status"] = "completed"
         item["finished_at"] = now()
-        print(f"Completed {item['id']} (artifact presence verified; contents are NOT independently audited).")
+        message = f"Completed {item['id']} (artifact presence verified; contents are NOT independently audited)."
     log(state, "complete", item["id"], note="artifact checks passed")
     save(args.project, state)
+    print(message)
 
 
+@serialize_update
 def approve(args):
     state = load(args.project)
     item = step(state, args.id)

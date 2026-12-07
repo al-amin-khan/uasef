@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased - Operations and maintenance (VD-05)
+
+- Serialize inception CLI updates and replace the JSON state atomically. Exercise interrupted writes and supported upgrades with legacy task and audit history.
+
 ## Unreleased - Application CI (VD-03)
 
 - Run committed named checks in a clean CI checkout without local coordination state and publish a commit-bound JSON report.
