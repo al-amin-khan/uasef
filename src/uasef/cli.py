@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 
+from . import instruction_resources
 from .inception_state import LOCAL_IGNORES, require_state, serialize_update, state_path, write_json, writer_lock
 
 VERSION = "0.4.0"
@@ -93,20 +94,7 @@ def copy_if_missing(src, dst):
 
 
 def install_adapter(root, project, adapter):
-    # Canonical skill copies are installed in .agents/skills. An adapter copies
-    # them to the discovery location documented by the selected coding tool.
-    if adapter in ("codex", "all"):
-        for skill in sorted((root / "skills").iterdir()):
-            if skill.is_dir():
-                for asset in skill.rglob("*"):
-                    if asset.is_file():
-                        copy_if_missing(asset, project / ".agents" / "skills" / skill.name / asset.relative_to(skill))
     if adapter in ("claude", "all"):
-        for skill in sorted((root / "skills").iterdir()):
-            if skill.is_dir():
-                for asset in skill.rglob("*"):
-                    if asset.is_file():
-                        copy_if_missing(asset, project / ".claude" / "skills" / skill.name / asset.relative_to(skill))
         write_if_missing(project / "CLAUDE.md", "# Agent instructions\n\nRead [AGENTS.md](AGENTS.md), follow framework policies, and use project-local skills.\n")
     if adapter in ("opencode", "all"):
         # OpenCode already discovers the canonical .agents/skills directory.
@@ -180,18 +168,13 @@ def initialize_project(p, args):
     if idea != "Not provided. Describe the problem during INIT-001.":
         with intake.open("a", encoding="utf-8") as f:
             f.write("\n## Original user idea (unverified intake)\n\n" + idea + "\n")
-    # Project-local policies and role contracts are copies for portability.
-    for policy in (root / "policies").glob("*.md"):
-        copy_if_missing(policy, p / ".uasef" / "policies" / policy.name)
+    instruction_resources.install(root, p, args.adapter, VERSION)
     for role in (root / "agents").glob("*.md"):
         copy_if_missing(role, p / ".uasef" / "roles" / role.name)
     install_project_workflows(root, p)
     copy_if_missing(root / "templates" / "docs" / "02-design" / "previews" / "README.md",
                     p / "docs" / "02-design" / "previews" / "README.md")
-    # Canonical .agents/skills is always installed; other adapters optional.
-    install_adapter(root, p, "codex")
-    if args.adapter != "codex":
-        install_adapter(root, p, args.adapter)
+    install_adapter(root, p, args.adapter)
     state = {"schema_version": 1, "framework_version": VERSION, "name": name,
              "idea": idea, "created_at": now(), "updated_at": now(),
              "tasks": tasks, "audit": []}
@@ -227,16 +210,13 @@ def upgrade(args):
         raise ValueError("Unsupported source framework version; review upgrade manually")
     if getattr(args, "git_hooks", False):
         copy_if_missing(root / "lefthook.yml", p / "lefthook.yml")
-    for policy in (root / "policies").glob("*.md"):
-        copy_if_missing(policy, p / ".uasef" / "policies" / policy.name)
+    instruction_resources.install(root, p, args.adapter, VERSION)
     for role in (root / "agents").glob("*.md"):
         copy_if_missing(role, p / ".uasef" / "roles" / role.name)
     install_project_workflows(root, p)
     copy_if_missing(root / "templates" / "docs" / "02-design" / "previews" / "README.md",
                     p / "docs" / "02-design" / "previews" / "README.md")
-    install_adapter(root,p,"codex")
-    if args.adapter != "codex":
-        install_adapter(root,p,args.adapter)
+    install_adapter(root, p, args.adapter)
     write_if_missing(p / ".uasef" / "runners.json", (root / "templates" / "runners.json").read_text(encoding="utf-8"))
     install_project_ignores(p)
     state["framework_version"] = VERSION
@@ -249,7 +229,7 @@ def upgrade(args):
     write_if_missing(p / ".uasef" / "PROJECT-MEMORY.md",
                      "# Project memory\n\nRun `uasef memory brief` at session start. Read docs/project-memory/README.md. "
                      "Record decisions, reasons, corrections and next steps with `uasef memory add`.\n")
-    print(f"Upgraded execution tools for {p} to UASEF {VERSION}. Existing role/policy files were not overwritten; reconcile changes manually.")
+    print(f"Upgraded execution tools for {p} to UASEF {VERSION}. Review installed instructions with 'uasef resources status'.")
 
 
 def status(args):
@@ -452,6 +432,7 @@ def main(argv=None):
     attach_backup(sub)
     from .verification import attach as attach_verification
     attach_verification(sub)
+    instruction_resources.attach(sub)
     from .doctor import run as doctor
     q = sub.add_parser("doctor", help="Read-only setup and project diagnostics")
     q.add_argument("--project", default=".")

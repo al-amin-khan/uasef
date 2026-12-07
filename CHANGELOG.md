@@ -3,6 +3,7 @@
 ## Unreleased - Operations and maintenance (VD-05)
 
 - Serialize inception CLI updates and replace the JSON state atomically. Exercise interrupted writes and supported upgrades with legacy task and audit history.
+- Track installed policy and skill hashes, surface instruction drift, and apply a reviewed update to an unchanged tracked file.
 
 ## Unreleased - Application CI (VD-03)
 
