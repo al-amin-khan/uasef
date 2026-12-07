@@ -56,11 +56,15 @@ def serialize_update(command):
 
 
 def write_json(path, data):
+    content = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    atomic_write(path, content.replace("\n", os.linesep).encode("utf-8"))
+
+
+def atomic_write(path, content, *, expected=None):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    content = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     stream = tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=path.parent, prefix=".state-", suffix=".tmp", delete=False
+        mode="wb", dir=path.parent, prefix=".state-", suffix=".tmp", delete=False
     )
     temporary = Path(stream.name)
     try:
@@ -74,6 +78,8 @@ def write_json(path, data):
         deadline = time.monotonic() + 1
         while True:
             try:
+                if expected is not None and path.read_bytes() != expected:
+                    raise ValueError(f"File changed during the update. Review it and retry: {path}")
                 os.replace(temporary, path)
                 break
             except PermissionError as exc:

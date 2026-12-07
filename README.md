@@ -66,10 +66,22 @@ a proportional complexity review. Public web content also follows the
 [SEO policy](policies/seo.md); internal apps and non-web projects can mark it not
 applicable. These are agent/reviewer instructions, not an automatic quality or SEO scanner.
 
-After installing this revision, `uasef upgrade --project <path>` adds missing policy
-and workflow files while preserving existing files. Existing projects must manually reconcile
-updated charter, role and quality-gate guidance with their customized copies;
-upgrade does not overwrite those instructions. New projects receive the updated defaults.
+`uasef upgrade --project <path>` adds missing files and preserves existing instructions.
+UASEF tracks bundled policy files, canonical skills, and installed Claude skill copies
+in `.uasef/instruction-resources.json`. Commit this manifest with the project instructions
+to carry the baseline across checkouts. On older projects, upgrade records a baseline
+for files that exactly match the bundle.
+
+```text
+uasef resources status --project .
+uasef resources diff .uasef/policies/coding-standards.md --project .
+uasef resources apply .uasef/policies/coding-standards.md --sha256 <reviewed-hash> --project .
+```
+
+Use the SHA-256 printed by `diff` after reviewing the change. `apply` updates an
+unchanged tracked file to those exact bundled bytes. Merge customized or untracked
+copies manually after reviewing the diff. Status also reports missing and retired
+resources, and supports `--json` for automation. Review role and workflow changes manually.
 
 ## UI/UX mockups and library-first frontend work
 
