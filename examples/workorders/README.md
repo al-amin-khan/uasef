@@ -109,6 +109,9 @@ result.
 
 ## Operations and recovery
 
+See the [staging operations runbook](../../docs/runbooks/workorders-staging.md)
+for pilot targets, alert response, backup handling, and hosted drill evidence.
+
 Run the health command on the staging host from the receiver checkout:
 
 ```bash
