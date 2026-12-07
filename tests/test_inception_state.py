@@ -133,7 +133,7 @@ sys.exit(cli.main(['start', 'INIT-001', '--project', sys.argv[1]]))
         state = cli.load(self.project)
         state["framework_version"] = "0.1.0"
         original_task = state["tasks"][0]
-        original_task.update(status="completed", evidence=["notes.md"], finished_at="2025-01-01T00:00:00Z")
+        original_task.update(status="completed", evidence=["notes.md"], finished_at="2025-01-01T00:00:00+00:00")
         state["audit"].append({"action": "complete", "task": original_task["id"],
                                "at": original_task["finished_at"], "note": "legacy decision"})
         target = cli.state_path(self.project)
