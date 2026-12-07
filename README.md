@@ -577,9 +577,21 @@ uasef init my-project --interactive
 The wizard asks for the project folder, name, problem, users, first-version scope,
 excluded features, technology preferences, constraints, success criteria, and coding
 assistant. Press Enter to keep a default; undecided technology choices can remain
-"Help me choose". Review the answers, choose `edit` to revise them, or `create` to
-initialize. `cancel`, Ctrl+C, or end-of-input exits without creating project files.
-Do not include passwords or tokens in answers.
+"Help me choose". At review, choose `edit-answer` to change one answer, `edit` to
+revisit all questions, or `create` to initialize. `cancel`, Ctrl+C, or end-of-input
+exits without creating project files. Keep secrets out of the interview.
+
+For a draft you can resume, choose a file outside the project directory:
+
+```sh
+uasef init my-project --draft ./my-project.intake.json
+```
+
+UASEF saves each answer to the draft. Run the same command to resume at the
+first unanswered question or return to review. Supply `--existing` again when
+resuming setup for a nonempty directory. The draft and its lock file stay
+beside each other after cancellation or creation. Keep the draft private and
+out of version control.
 
 Answers are retained in `docs/00-inception/idea-brief.md` and project metadata for
 the inception workflow. They are user declarations, not validated requirements or

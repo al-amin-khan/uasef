@@ -119,7 +119,7 @@ def install_project_workflows(root, project):
 
 
 def init(args):
-    if getattr(args, "interactive", False):
+    if getattr(args, "interactive", False) or getattr(args, "draft", None) is not None:
         from .intake import collect
         if not collect(args):
             return 0
@@ -400,6 +400,7 @@ def main(argv=None):
     p = sub.add_parser("init", help="Initialize a project without overwriting existing files")
     p.add_argument("path", nargs="?", default="."); p.add_argument("--name"); p.add_argument("--idea")
     p.add_argument("--interactive", "-i", action="store_true", help="Ask questions and review answers before creating files")
+    p.add_argument("--draft", metavar="FILE", help="Save or resume an interactive setup draft outside the project")
     p.add_argument("--git-hooks", action="store_true", help="Copy optional Lefthook/Cocogitto configuration; never install hooks")
     p.add_argument("--existing", action="store_true", help="Allow an existing nonempty project; never overwrite")
     p.add_argument("--adapter", choices=("codex", "claude", "copilot", "opencode", "all"), default="all")

@@ -19,8 +19,9 @@ Use least-privilege service credentials and stage environments. Never provide un
 
 The guided `init --interactive` interview gathers a fixed set of answers and
 requires review before writing project files; it is not an autonomous discovery
-agent. Workflow guides are installed into generated projects without replacing
-customized copies. Frontend design gates are local workflow controls, not
+agent. Optional `--draft` saves plain text answers outside the project. Workflow
+guides are installed into generated projects without replacing customized
+copies. Frontend design gates are local workflow controls, not
 identity-authenticated approvals.
 
 State backup/restore and commit-bound verification are described in
