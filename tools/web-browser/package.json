@@ -1,0 +1,6 @@
+{
+  "name": "uasef-browser-quality",
+  "private": true,
+  "scripts": {"test": "node rehearsal.mjs"},
+  "dependencies": {"@axe-core/playwright": "4.14.1", "playwright": "1.65.2"}
+}

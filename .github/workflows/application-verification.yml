@@ -13,7 +13,7 @@ jobs:
   application-verification:
     name: application-verification
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       PYTHONPATH: src
     steps:
@@ -33,6 +33,24 @@ jobs:
         with:
           name: application-verification
           path: ${{ runner.temp }}/application-verification.json
+          if-no-files-found: ignore
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Install locked browser tools
+        working-directory: tools/web-browser
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium --only-shell
+      - name: Verify browser quality on healthy and broken routes
+        timeout-minutes: 3
+        run: node tools/web-browser/rehearsal.mjs > "$RUNNER_TEMP/web-browser-quality.json"
+      - name: Publish the browser quality report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-browser-quality
+          path: ${{ runner.temp }}/web-browser-quality.json
           if-no-files-found: ignore
       - name: Rehearse work-order release and recovery
         run: |

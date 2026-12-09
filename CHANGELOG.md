@@ -3,6 +3,7 @@
 ## Unreleased - Web quality (VD-06)
 
 - Check declared web routes for status, redirects, source HTML metadata, sitemap URLs, and HTTP response budgets.
+- Exercise desktop and mobile browser checks for accessibility, keyboard actions, and lab timing. Validate declared JSON-LD and language alternates and publish the browser rehearsal in CI.
 
 ## Unreleased - Guided setup (VD-07)
 
