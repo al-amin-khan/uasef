@@ -118,6 +118,27 @@ def install_project_workflows(root, project):
         copy_if_missing(workflow, project / ".uasef" / "workflows" / workflow.name)
 
 
+def install_delivery(root, project, preset):
+    if preset is None:
+        return
+    destinations = (
+        project / ".uasef" / "verification-policy.json",
+        project / ".github" / "workflows" / "uasef-verification.yml",
+    )
+    for target in destinations:
+        if not target.resolve().is_relative_to(project) or target.is_symlink():
+            raise ValueError(f"Unsafe delivery preset destination: {target}")
+    sources = {target: (root / "templates" / "delivery" / preset / target.name).read_bytes()
+               for target in destinations}
+    for target, content in sources.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with target.open("xb") as stream:
+                stream.write(content)
+        except FileExistsError:
+            continue
+
+
 def init(args):
     if getattr(args, "interactive", False) or getattr(args, "draft", None) is not None:
         from .intake import collect
@@ -172,6 +193,7 @@ def initialize_project(p, args):
     for role in (root / "agents").glob("*.md"):
         copy_if_missing(role, p / ".uasef" / "roles" / role.name)
     install_project_workflows(root, p)
+    install_delivery(root, p, getattr(args, "delivery", None))
     copy_if_missing(root / "templates" / "docs" / "02-design" / "previews" / "README.md",
                     p / "docs" / "02-design" / "previews" / "README.md")
     install_adapter(root, p, args.adapter)
@@ -214,6 +236,7 @@ def upgrade(args):
     for role in (root / "agents").glob("*.md"):
         copy_if_missing(role, p / ".uasef" / "roles" / role.name)
     install_project_workflows(root, p)
+    install_delivery(root, p, getattr(args, "delivery", None))
     copy_if_missing(root / "templates" / "docs" / "02-design" / "previews" / "README.md",
                     p / "docs" / "02-design" / "previews" / "README.md")
     install_adapter(root, p, args.adapter)
@@ -403,6 +426,7 @@ def main(argv=None):
     p.add_argument("--draft", metavar="FILE", help="Save or resume an interactive setup draft outside the project")
     p.add_argument("--git-hooks", action="store_true", help="Copy optional Lefthook/Cocogitto configuration; never install hooks")
     p.add_argument("--existing", action="store_true", help="Allow an existing nonempty project; never overwrite")
+    p.add_argument("--delivery", choices=("github",), help="Install an opt-in GitHub verification workflow and policy")
     p.add_argument("--adapter", choices=("codex", "claude", "copilot", "opencode", "all"), default="all")
     p.set_defaults(func=init)
     for command, func in (("status",status),("next",next_tasks),("validate",validate),("handoff",handoff)):
@@ -416,6 +440,7 @@ def main(argv=None):
         if command == "approve": q.add_argument("--note", required=True)
         q.set_defaults(func=func)
     q = sub.add_parser("upgrade", help="Install framework files and memory without overwriting customizations")
+    q.add_argument("--delivery", choices=("github",), help="Install missing GitHub verification files")
     q.add_argument("--git-hooks", action="store_true", help="Copy missing Lefthook configuration without replacing existing files")
     q.add_argument("--project", default=".")
     q.add_argument("--adapter", choices=("codex","claude","copilot","opencode","all"), default="all")

@@ -117,7 +117,8 @@ environment and choose keyboard actions that can safely run repeatedly.
 - For localized routes, optionally declare `alternates` as
   `{"self":"en","urls":{"en":"https://example.com/en","fr":"https://example.com/fr"}}`.
   Declare each language route in the manifest with its own `self` and the
-  same URL map. The checker compares every rendered head tag, including
+  same URL map. The self URL's path and query must match the tested route,
+  and the rendered document language must match `self`. The checker compares every rendered head tag, including
   self references and any declared `x-default`.
 
 The report exits with status 1 when a check fails and status 2 on a
