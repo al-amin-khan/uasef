@@ -571,6 +571,26 @@ Paste these into a compatible coding assistant, **not** the UASEF CLI:
 
 ## Guided project setup
 
+### GitHub delivery preset
+
+Use `uasef init my-project --delivery github` for a new project or
+`uasef upgrade --project my-project --delivery github` for an initialized one.
+The preset adds a GitHub Actions workflow and a required verification policy.
+Existing files at those paths are preserved. The workflow installs the pinned
+UASEF revision and publishes a commit-bound receipt.
+
+The first check validates the UASEF scaffold. Add the application's build and
+test commands to `.uasef/verification-policy.json`. Commit the workflow, policy,
+and source together. Require the `uasef-project-verification` check in GitHub
+branch protection. For projects with dependencies, install them before the
+verification step in the generated workflow.
+
+The preset defers execution audit exports to project memory. This lets review
+and approval use the same clean source commit. Run `uasef memory sync` after
+approval and commit the exported records separately. The task receipt remains
+bound to the reviewed commit. Existing projects can opt into this behavior
+with `"defer_execution_memory": true` in their verification policy.
+
 Start with an interview instead of preparing command flags:
 
 ```sh

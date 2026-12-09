@@ -102,7 +102,9 @@ def db(project):
     finally:
         conn.close()
         from .memory import sync_after_state_change
-        sync_after_state_change(project)
+        from .verification import defer_execution_memory
+        if not defer_execution_memory(project):
+            sync_after_state_change(project)
 
 
 def audit(conn, task, event, actor="system", detail=""):

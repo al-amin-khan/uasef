@@ -1,8 +1,10 @@
 """Explicit command execution with commit-bound, locally asserted receipts."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import uuid
 
@@ -35,6 +37,11 @@ def folder(project):
 def run_command(project, argv, timeout):
     # Test output can contain credentials. Receipts retain exit status only.
     try:
+        if os.name == "nt" and Path(argv[0]).name == argv[0]:
+            # CreateProcess may search the launching executable's directory before PATH.
+            executable = shutil.which(argv[0], path=os.environ.get("PATH"))
+            if executable:
+                argv = [executable, *argv[1:]]
         result = subprocess.run(argv, cwd=project, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
         return result.returncode
@@ -84,6 +91,8 @@ def read_policy(project):
     value = json.loads(raw)
     if not isinstance(value, dict) or not isinstance(value.get("required"), bool):
         raise ValueError("Invalid verification policy: expected required boolean")
+    if "defer_execution_memory" in value and not isinstance(value["defer_execution_memory"], bool):
+        raise ValueError("defer_execution_memory must be a boolean")
     if "checks" in value:
         checks = value["checks"]
         if value["required"] is not True or not isinstance(checks, dict) or not checks:
@@ -99,6 +108,14 @@ def read_policy(project):
                 raise ValueError(f"Invalid command or timeout for verification check {name}")
     canonical = json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return value, hashlib.sha256(canonical).hexdigest()
+
+
+def defer_execution_memory(project):
+    try:
+        policy, _ = read_policy(project)
+    except (OSError, ValueError):
+        return False
+    return policy.get("defer_execution_memory", False)
 
 
 def committed_policy(project):

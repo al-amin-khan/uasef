@@ -86,6 +86,19 @@ class RequiredVerificationTests(unittest.TestCase):
                          {"integration": "FAIL", "unit": "PASS"})
         self.assertNotEqual(self.verify("API-001", receipt["id"])[0], 0)
 
+    def test_deferred_execution_memory_keeps_review_receipt_fresh(self):
+        policy = json.loads(self.policy.read_bytes())
+        policy["defer_execution_memory"] = True
+        self.policy.write_text(json.dumps(policy), encoding="utf-8")
+        self.commit()
+        receipt = self.run_checks()
+        self.assertEqual(self.verify("API-001", receipt["id"])[0], 0)
+        self.assertEqual(self.command("task", "show", "API-001")[0], 0)
+        self.assertEqual(self.approve()[0], 0)
+        self.assertEqual(self.command("verification", "check", receipt["id"])[0], 0)
+        memory.sync(self.project)
+        self.assertTrue(self.command("verification", "check", receipt["id"])[0])
+
     def test_changed_acceptance_invalidates_receipt(self):
         receipt = self.run_checks()
         with contextlib.closing(sqlite3.connect(orchestrator.database_path(self.project), isolation_level=None)) as conn:

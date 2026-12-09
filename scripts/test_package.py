@@ -47,7 +47,31 @@ def main():
         assert resource_root.resolve().is_relative_to(environment.resolve()), resource_root
         assert resource_root.name == "_resources"
         project = base / "project with spaces"
-        run([cli, "init", project, "--git-hooks", "--idea", "Verify standalone packaging"], base, env)
+        run([cli, "init", project, "--git-hooks", "--delivery", "github", "--idea", "Verify standalone packaging"], base, env)
+        preset_workflow = project / ".github/workflows/uasef-verification.yml"
+        preset_policy = project / ".uasef/verification-policy.json"
+        assert preset_workflow.is_file()
+        assert json.loads(preset_policy.read_bytes())["required"] is True
+        run(["git", "init"], project, env)
+        run(["git", "add", "."], project, env)
+        run(["git", "-c", "user.name=Package Test", "-c", "user.email=package@example.test",
+             "commit", "-m", "Save generated project"], project, env)
+        # Exercise the installed wheel in the same environment as the named command.
+        preset_env = {**env, "PATH": str(binaries) + os.pathsep + env["PATH"]}
+        run([cli, "validate"], project, preset_env)
+        passing = json.loads(run([cli, "verification", "ci"], project, preset_env))
+        assert passing["passed"] and passing["checks"][0]["name"] == "uasef-project-validate"
+        original_policy = preset_policy.read_bytes()
+        preset_policy.write_text(json.dumps({"required": True, "checks": {
+            "intentional-failure": {"argv": [str(python), "-c", "raise SystemExit(7)"]}
+        }}), encoding="utf-8")
+        run(["git", "add", "."], project, env)
+        run(["git", "-c", "user.name=Package Test", "-c", "user.email=package@example.test",
+             "commit", "-m", "Exercise deliberate failure"], project, env)
+        failed = subprocess.run([str(cli), "verification", "ci"], cwd=project, env=preset_env,
+                                capture_output=True, text=True)
+        assert failed.returncode == 1 and json.loads(failed.stdout)["checks"][0]["exit_code"] == 7
+        preset_policy.write_bytes(original_policy)
         assert list((project / ".agents" / "skills").glob("*/SKILL.md"))
         assert list((project / ".uasef" / "roles").glob("*.md"))
         assert (project / "lefthook.yml").is_file()
@@ -61,7 +85,10 @@ def main():
         workflow.write_text("Owner release procedure\n", encoding="utf-8")
         charter = project / "AGENTS.md"
         charter.write_text("Owner customization\n", encoding="utf-8")
-        run([cli, "upgrade", "--git-hooks"], project, env)
+        preset_workflow.write_text("# Owner workflow\n", encoding="utf-8")
+        run([cli, "upgrade", "--git-hooks", "--delivery", "github"], project, env)
+        assert preset_workflow.read_text() == "# Owner workflow\n"
+        assert preset_policy.read_bytes() == original_policy
         assert charter.read_text() == "Owner customization\n"
         assert workflow.read_text() == "Owner release procedure\n"
         report = json.loads(run([cli, "doctor", "--json"], project, env))

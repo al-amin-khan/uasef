@@ -54,6 +54,9 @@ function validate(baseUrl, manifest) {
         check(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(lang), `Invalid alternate language ${lang}`);
         httpUrl(url);
       }
+      const declared = httpUrl(urls[self]);
+      check(route.path === declared.pathname + declared.search,
+        `${route.path}: self alternate URL path must match the tested route`);
     }
   }
   for (const route of manifest.routes.filter(item => item.alternates)) {
@@ -113,6 +116,10 @@ async function inspectSearch(page, route, fail) {
     }
   }
   if (route.alternates) {
+    const language = await page.locator('html').getAttribute('lang');
+    if (language?.trim().toLowerCase() !== route.alternates.self) {
+      fail('alternate_language', 'Document language differs from the declared locale');
+    }
     const actual = await page.locator('head link[rel~="alternate"][hreflang]').evaluateAll(links =>
       links.map(link => [link.hreflang.trim().toLowerCase(), link.getAttribute('href')]));
     if (JSON.stringify(actual.sort()) !== canonicalMap(route.alternates.urls)) {
@@ -123,11 +130,21 @@ async function inspectSearch(page, route, fail) {
 
 function focusAppearance(element) {
   const css = getComputedStyle(element);
+  const context = document.createElement('canvas').getContext('2d');
+  const hasAlpha = color => {
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = 'transparent';
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    return context.getImageData(0, 0, 1, 1).data[3] > 0;
+  };
+  // Computed shadow colors use functional CSS color serialization.
+  const shadowColors = css.boxShadow.match(/(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^)]*\)/gi) ?? [];
   return {
     outline: css.outline, outlineVisible: !['none', 'hidden'].includes(css.outlineStyle)
-      && parseFloat(css.outlineWidth) > 0 && css.outlineColor !== 'transparent'
-      && !css.outlineColor.endsWith(', 0)'),
-    shadow: css.boxShadow, focusVisible: element.matches(':focus-visible'),
+      && parseFloat(css.outlineWidth) > 0 && hasAlpha(css.outlineColor),
+    shadow: css.boxShadow, shadowVisible: shadowColors.some(hasAlpha),
+    focusVisible: element.matches(':focus-visible'),
     active: element === document.activeElement,
   };
 }
@@ -146,7 +163,7 @@ async function inspectKeyboard(page, { control, result, text: expected }, fail) 
   }
   const focused = await button.evaluate(focusAppearance);
   const outline = focused.outlineVisible && focused.outline !== initial.outline;
-  const shadow = focused.shadow !== 'none' && focused.shadow !== initial.shadow;
+  const shadow = focused.shadowVisible && focused.shadow !== initial.shadow;
   if (!focused.focusVisible || (!outline && !shadow)) {
     fail('keyboard_focus', 'Tab did not reach a control with a visible outline or shadow change');
   }

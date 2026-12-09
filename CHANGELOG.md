@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - Delivery onboarding
+
+- Add an opt-in GitHub workflow and named scaffold check to initialization and upgrade.
+- Allow projects to export execution memory after review and approval so named receipts remain current during review.
+- Reject fully transparent browser focus indicators and verify the route and language behind each declared locale.
+
 ## Unreleased - Web quality (VD-06)
 
 - Check declared web routes for status, redirects, source HTML metadata, sitemap URLs, and HTTP response budgets.

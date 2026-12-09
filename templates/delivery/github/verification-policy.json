@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "defer_execution_memory": true,
+  "checks": {
+    "uasef-project-validate": {"argv": ["uasef", "validate"], "timeout": 60}
+  }
+}
