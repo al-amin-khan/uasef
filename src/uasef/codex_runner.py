@@ -1,0 +1,60 @@
+"""Codex CLI runner. A completed turn is a submission, never an approval."""
+import json
+from pathlib import Path
+import re
+import shutil
+
+from .managed_process import run
+from .opencode import _environment
+
+
+def command(profile):
+    if len(profile["argv"]) != 1:
+        raise ValueError("Codex argv must contain only the executable")
+    mode = profile.get("sandbox", "read-only")
+    if mode not in ("read-only", "workspace-write"):
+        raise ValueError("Codex requires read-only or workspace-write sandbox")
+    args = [profile["argv"][0], "exec", "--sandbox", mode, "--ephemeral", "--json"]
+    model = profile.get("model")
+    if model is not None:
+        if not isinstance(model, str) or not re.fullmatch("[A-Za-z0-9][A-Za-z0-9._-]{0,99}", model):
+            raise ValueError("Invalid Codex model")
+        args.extend(["--model", model])
+    return args + ["-"]
+
+
+def ensure_installed(profile):
+    if not shutil.which(profile["argv"][0]):
+        raise ValueError("Codex CLI not found. Check your runner path and login.")
+
+
+def inspect_log(path):
+    completed = failed = response = False
+    with Path(path).open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            kind = event.get("type")
+            failed |= kind in ("turn.failed", "error")
+            completed |= kind == "turn.completed"
+            item = event.get("item")
+            if kind == "item.completed" and isinstance(item, dict) and item.get("type") == "agent_message":
+                response |= isinstance(item.get("text"), str) and bool(item["text"].strip())
+    return {"completed": completed, "failed": failed, "response": response, "verified": False}
+
+
+def execute(name, profile, prompt, log, cwd, task, timeout, cancel):
+    code, error = run(command(profile), cwd, _environment(profile, task, name, prompt),
+                      timeout, log, stdin_path=prompt, stderr_path=log.with_name("runner.stderr.log"),
+                      cancel_check=cancel, max_output_bytes=profile.get("max_output_bytes", 1048576))
+    if code:
+        return code, error
+    summary = inspect_log(log)
+    log.with_name("codex-summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    if summary["failed"] or not summary["completed"] or not summary["response"]:
+        return 1, "Codex did not produce a successful completed turn with a response"
+    return 0, ""

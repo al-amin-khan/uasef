@@ -59,7 +59,7 @@ class RuntimeSafety(unittest.TestCase):
         self.assertLessEqual(self.log.stat().st_size, 4096)
 
     def test_environment_requires_explicit_allowlist(self):
-        with patch.dict(os.environ, {"UASEF_TEST_SECRET": "test-value-only"}):
+        with patch("os.environ", dict(os.environ, UASEF_TEST_SECRET="test-value-only")):
             script = "import os; print(os.environ.get('UASEF_TEST_SECRET','absent'))"
             self.assertEqual(self.execute(script)[0], 0)
             self.assertEqual(self.log.read_text().strip(), "absent")

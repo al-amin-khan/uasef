@@ -202,7 +202,10 @@ def add_task(conn, project, task_id, title, role, skill, acceptance, depends=(),
         if error:
             raise ValueError(error)
     t = timestamp()
-    conn.execute("BEGIN IMMEDIATE")
+    # A builder plan inserts its entire graph in one outer write transaction.
+    owns_transaction = not conn.in_transaction
+    if owns_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     try:
         validate_completion_graph(conn, task_id, depends, parent_id)
         if parent_id and task(conn, parent_id)["status"] in TERMINAL:
@@ -216,12 +219,15 @@ def add_task(conn, project, task_id, title, role, skill, acceptance, depends=(),
         audit(conn, task_id, "attempt_limit", detail=str(max_attempts))
         if parent_id:
             audit(conn, parent_id, "delegated", detail=f"child={task_id}; role={role}")
-        conn.commit()
+        if owns_transaction:
+            conn.commit()
     except sqlite3.IntegrityError as e:
-        conn.rollback()
+        if owns_transaction:
+            conn.rollback()
         raise ValueError(f"Task already exists or violates constraints: {task_id}") from e
     except Exception:
-        conn.rollback()
+        if owns_transaction:
+            conn.rollback()
         raise
     return task(conn, task_id)
 

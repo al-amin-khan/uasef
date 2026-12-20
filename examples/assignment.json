@@ -1,0 +1,9 @@
+{
+  "name": "Artwork review",
+  "goal": "Help a studio preserve feedback across revisions.",
+  "design": "An accessible gallery and a keyboard-friendly review panel.",
+  "features": [
+    {"id":"ART", "title":"Artwork versions", "acceptance":"Upload a version and show the current and previous images together."},
+    {"id":"NOTES", "title":"Pinned feedback", "acceptance":"Comments stay attached to the original revision after a new upload."}
+  ]
+}

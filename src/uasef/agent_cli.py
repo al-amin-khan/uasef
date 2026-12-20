@@ -116,6 +116,10 @@ def _dispatch_owned(project, task_id, profile_name, execute, worktree=False, ses
     settings=config["profiles"]
     with orch.db(root) as conn:
         t=orch.task(conn,task_id)
+        change = conn.execute("SELECT detail FROM audit WHERE task_id=? AND event='revision_requested' "
+                              "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+        if change:
+            t["feedback"] = change["detail"]
         if session_id is not None:
             active=sessions.session(conn,session_id)
             if active["status"] != "active" or active["task_id"] != task_id:
@@ -151,6 +155,9 @@ def _dispatch_owned(project, task_id, profile_name, execute, worktree=False, ses
                 with prompt.open("a",encoding="utf-8") as file:file.write("\n\n"+sessions.context(conn,session_id))
             return DispatchResult(f"Dry run only. Selected {profile_name}; prompt: {prompt}. Use --execute to opt into subprocess execution.")
         timeout = ex.validate_profile(profile)
+        if profile["type"] == "codex":
+            from . import codex_runner
+            codex_runner.ensure_installed(profile)
         if profile["type"] == "opencode":
             from .opencode import ensure_installed
             ensure_installed(profile)
