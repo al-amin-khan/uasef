@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
+from types import SimpleNamespace
 
 from . import cli, executor, orchestrator as orch
 
@@ -101,7 +101,64 @@ def revise(project, task_id, feedback, reviewer):
         orch.audit(conn, task_id, "revision_requested", reviewer, feedback)
 
 
+PLANNING = {
+    "INIT-002": "requirements-discovery", "INIT-003": "solution-research",
+    "INIT-004": "build-vs-buy", "INIT-005": "technology-selection",
+    "INIT-006": "product-specification", "INIT-007": "product-specification",
+    "INIT-008": "ux-design", "INIT-009": "ux-design",
+    "INIT-010": "solution-research", "INIT-011": "technology-selection",
+    "INIT-012": "architecture-design", "INIT-013": "security-review",
+    "INIT-014": "feature-planning", "INIT-015": "quality-verification",
+    "INIT-016": "quality-verification",
+}
+
+
+def next_assignment(project):
+    """Prepare at most one planning task. Never complete a gate on the user's behalf."""
+    state = cli.load(project)
+    for item in state["tasks"]:
+        step = item["id"]
+        if item["status"] == "completed":
+            continue
+        if item["status"] == "awaiting_approval":
+            raise ValueError(f"{step} requires owner review before continuing")
+        if item["status"] == "pending":
+            cli.start(SimpleNamespace(project=project, id=step))
+        key = f"PLAN-{step}"
+        with orch.db(project) as conn:
+            prior = next((t for t in orch.list_tasks(conn) if t["id"] == key), None)
+            if prior:
+                if json.loads(prior["readiness_scope"]) != {"kind": "inception", "step": step}:
+                    raise ValueError(f"Conflicting planning ID: {key}")
+                if prior["status"] == "completed":
+                    raise ValueError(f"Inspect the reviewed artifacts, then run uasef complete {step}")
+                if prior["status"] != "queued":
+                    raise ValueError(f"{key} is {prior['status']}. Inspect with uasef task show {key}")
+            else:
+                criteria = ("Prepare substantive project-specific evidence in " + ", ".join(item["outputs"])
+                            + ". Distinguish unknowns from verified facts. Do not write application code, "
+                            "advance inception, or approve decisions.")
+                if step == "INIT-014":
+                    criteria += (" Draft assignment.json with name, goal, optional design direction and "
+                                 "features containing a unique uppercase alphanumeric id, title and acceptance. "
+                                 "Check it with uasef builder plan. Preserve existing requirements.")
+                orch.add_task(conn, project, key, item["title"], item["role"],
+                              PLANNING.get(step, "project-inception"), criteria, inception_step=step)
+            return key, "codex"
+    with orch.db(project) as conn:
+        ready = [t for t in orch.ready_tasks(conn) if t["id"].startswith("BUILD-")]
+        if not ready:
+            raise ValueError("No eligible build task. Inspect uasef task list or queue a reviewed assignment.")
+        return ready[0]["id"], "auto"
+
+
 def run(args):
+    if args.action == "work":
+        from .agent_cli import _dispatch
+        task_id, default = next_assignment(args.project)
+        result = _dispatch(args.project, task_id, args.profile or default, args.execute)
+        print(task_id, result.message)
+        return result.exit_code
     if args.action == "revise":
         return revise(args.project, args.id, args.feedback, args.reviewer)
     data = plan(args.project)
@@ -120,9 +177,12 @@ def run(args):
 def attach(sub):
     actions = sub.add_parser("builder", help="Plan, brief and queue a product assignment").add_subparsers(
         dest="action", required=True)
-    for action in ("plan", "brief", "queue", "revise", "mcp"):
+    for action in ("plan", "brief", "queue", "revise", "mcp", "work"):
         parser = actions.add_parser(action)
         parser.add_argument("--project", default=".")
+        if action == "work":
+            parser.add_argument("--profile", help="Override the Codex planning or automatic build profile")
+            parser.add_argument("--execute", action="store_true", help="Run one eligible task in the project")
         if action in ("brief", "revise"):
             parser.add_argument("id")
         if action == "revise":

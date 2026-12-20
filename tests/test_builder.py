@@ -41,6 +41,19 @@ class AssignmentTest(unittest.TestCase):
         self.assertEqual(json.loads(rows[4]["result"]["content"][0]["text"]), graph)
         self.assertFalse((self.root / ".uasef").exists())
 
+    def test_work_resumes_one_planning_step_without_approving(self):
+        self.assertEqual(cli.main(["init", str(self.root), "--existing", "--adapter", "codex",
+                                   "--harness", "codex", "--idea", "Collect feedback"]), 0)
+        work = ["builder", "work", "--project", str(self.root)]
+        self.assertEqual(cli.main(work), 0)
+        self.assertEqual(cli.main(work), 0)
+        with orch.db(self.root) as conn:
+            self.assertEqual([t["id"] for t in orch.list_tasks(conn)], ["PLAN-INIT-001"])
+            self.assertEqual(conn.execute("SELECT count(*) FROM runs").fetchone()[0], 0)
+        self.assertEqual(cli.load(self.root)["tasks"][0]["status"], "in_progress")
+        prompt = self.root / ".uasef/runs/preview-plan-init-001/prompt.md"
+        self.assertIn("idea-brief.md", prompt.read_text(encoding="utf-8"))
+
     def test_headless_and_invalid_input(self):
         del self.data["design"]
         self.spec.write_text(json.dumps(self.data))

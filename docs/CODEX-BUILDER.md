@@ -44,11 +44,24 @@ into a nonempty repository, add `--existing`. Preserve customized profiles by
 merging [the preset](../templates/runners.codex.json) manually for existing installs.
 
 ```sh
-uasef init . --adapter codex --harness codex --delivery github
-uasef builder queue
+uasef init . --adapter codex --harness codex --delivery github --idea "Review artwork across versions"
+uasef builder work
 uasef next
 uasef task list
 ```
+
+`builder work` starts the next planning step, registers a scoped planning
+task and prepares a prompt without calling the model. Repeating it resumes
+the same task. Inspect the prompt, then use `uasef builder work --execute`
+to run one task in place. This calls the configured provider and can incur
+charges. Alternatively use `--profile manual` and work in the current session.
+Submit manual work, obtain an independent task review, then use `uasef complete`
+on the corresponding inception step. Owner approval is still required where
+specified. The planning task for INIT-014 drafts assignment.json.
+
+Review `uasef builder plan` and run `uasef builder queue` once. After inception,
+`builder work` selects an eligible BUILD task via configured role routing.
+Use explicit dispatch for a particular ID or an isolated Git worktree.
 
 Queueing is atomic and refuses duplicate IDs. Treat each assignment as one
 baseline per project. After queueing, review any changes to assignment.json
