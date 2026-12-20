@@ -177,6 +177,13 @@ def run(args):
 def attach(sub):
     actions = sub.add_parser("builder", help="Plan, brief and queue a product assignment").add_subparsers(
         dest="action", required=True)
+    from . import assignment_run
+    change = actions.add_parser("implement", help="Preview or run a standalone Codex feature change")
+    change.add_argument("feature", help="Feature ID from assignment.json")
+    change.add_argument("--request", required=True)
+    change.add_argument("--project", default=".")
+    change.add_argument("--execute", action="store_true")
+    change.set_defaults(func=assignment_run.run)
     for action in ("plan", "brief", "queue", "revise", "mcp", "work"):
         parser = actions.add_parser(action)
         parser.add_argument("--project", default=".")

@@ -37,6 +37,40 @@ stdio. It exposes only `assignment_plan` and `role_brief` with a `task_id`.
 It has no network listener, arbitrary file reads, dispatch or write tools.
 Hosted clients without local stdio support can use exported briefs instead.
 
+## Change a feature in an existing app
+
+For a Git app with a committed assignment.json and no UASEF inception database,
+use a clean checkout with the application dependencies installed. Choose a
+feature ID from the assignment. The example file uses ART and NOTES.
+
+```sh
+uasef builder implement NOTES --request "Let reviewers reply to an open note. Test replies on old revisions."
+uasef builder implement NOTES --request "Let reviewers reply to an open note. Test replies on old revisions." --execute
+```
+
+The first command previews the prompt. The second invokes the signed-in Codex
+CLI using the workspace-write sandbox. It combines service, interface (if
+applicable) and acceptance criteria with the corresponding bundled skills.
+It asks one Codex session to implement, test, repair and retest. It does not
+run a separate provider retry on timeout or failure. Provider usage can incur
+charges. Leave live databases, credentials and private exports out of the
+checkout. Execute only in a trusted repository.
+
+One standalone run may own the checkout at a time. A run requires a clean Git
+baseline. It reports failure for an empty diff, a changed commit, or unexpected
+edits to workflows or .uasef. These are post-run checks. They do not prevent
+writes or undo them. Inspect the diff even after a failure. The printed local
+temporary directory contains the prompt, output logs, and a result with the base
+commit and changed paths. Keep these private. An unsuccessful command in
+codex-summary.json can represent a problem that Codex subsequently fixed.
+Only a reviewed commit with passing application checks supplies verification
+evidence. Review the test commands and changes before committing and running
+`uasef verification ci`.
+
+Installed virtual environments put their own CLI first on the Codex worker's
+PATH. This lets a worker use the same builder even if another installation is
+present. Existing managed projects continue to use the task queue below.
+
 ## Run tasks through Codex CLI
 
 For a new Git project, install the explicit runner preset. If copying the example

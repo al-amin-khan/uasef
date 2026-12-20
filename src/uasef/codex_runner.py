@@ -1,8 +1,10 @@
 """Codex CLI runner. A completed turn is a submission, never an approval."""
 import json
+import os
 from pathlib import Path
 import re
 import shutil
+import sys
 
 from .managed_process import run
 from .opencode import _environment
@@ -30,6 +32,7 @@ def ensure_installed(profile):
 
 def inspect_log(path):
     completed = failed = response = False
+    commands = errors = 0
     with Path(path).open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
             try:
@@ -42,13 +45,28 @@ def inspect_log(path):
             failed |= kind in ("turn.failed", "error")
             completed |= kind == "turn.completed"
             item = event.get("item")
+            if kind == "item.completed" and isinstance(item, dict) and item.get("type") == "command_execution":
+                commands += 1
+                errors += int(item.get("exit_code") != 0)
             if kind == "item.completed" and isinstance(item, dict) and item.get("type") == "agent_message":
                 response |= isinstance(item.get("text"), str) and bool(item["text"].strip())
-    return {"completed": completed, "failed": failed, "response": response, "verified": False}
+    return {"completed": completed, "failed": failed, "response": response, "verified": False,
+            "commands": commands, "unsuccessful_commands": errors}
+
+
+def environment(profile, task, name, prompt):
+    env = _environment(profile, task, name, prompt)
+    # An absolute invocation of a venv's CLI does not activate that venv.
+    # Prefer the same installed launcher for nested plan/brief lookups.
+    if sys.prefix != sys.base_prefix:
+        scripts = Path(sys.executable).parent
+        if (scripts / ("uasef.exe" if os.name == "nt" else "uasef")).is_file():
+            env["PATH"] = str(scripts) + os.pathsep + env.get("PATH", "")
+    return env
 
 
 def execute(name, profile, prompt, log, cwd, task, timeout, cancel):
-    code, error = run(command(profile), cwd, _environment(profile, task, name, prompt),
+    code, error = run(command(profile), cwd, environment(profile, task, name, prompt),
                       timeout, log, stdin_path=prompt, stderr_path=log.with_name("runner.stderr.log"),
                       cancel_check=cancel, max_output_bytes=profile.get("max_output_bytes", 1048576))
     if code:
