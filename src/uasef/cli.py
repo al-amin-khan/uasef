@@ -202,7 +202,8 @@ def initialize_project(p, args):
              "tasks": tasks, "audit": []}
     log(state, "init", note=f"adapter={args.adapter}")
     # Execution state is project-local and deliberately excluded from Git by default.
-    write_if_missing(p / ".uasef" / "runners.json", (root / "templates" / "runners.json").read_text(encoding="utf-8"))
+    preset = "runners.codex.json" if getattr(args, "harness", None) == "codex" else "runners.json"
+    write_if_missing(p / ".uasef" / "runners.json", (root / "templates" / preset).read_text(encoding="utf-8"))
     install_project_ignores(p)
     save(p, state)
     from .memory import initialize, sync
@@ -428,6 +429,7 @@ def main(argv=None):
     p.add_argument("--existing", action="store_true", help="Allow an existing nonempty project; never overwrite")
     p.add_argument("--delivery", choices=("github",), help="Install an opt-in GitHub verification workflow and policy")
     p.add_argument("--adapter", choices=("codex", "claude", "copilot", "opencode", "all"), default="all")
+    p.add_argument("--harness", choices=("codex",), help="Install Codex CLI runner profiles for explicit dispatch")
     p.set_defaults(func=init)
     for command, func in (("status",status),("next",next_tasks),("validate",validate),("handoff",handoff)):
         q = sub.add_parser(command)
@@ -452,6 +454,8 @@ def main(argv=None):
     from .session_cli import attach as attach_sessions
     from .memory_cli import attach as attach_memory
     attach(sub)
+    from . import builder
+    builder.attach(sub)
     attach_sessions(sub)
     attach_memory(sub)
     from .backup import attach as attach_backup

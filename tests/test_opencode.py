@@ -92,7 +92,8 @@ class OpenCodeIntegration(unittest.TestCase):
         self.assertIn('flags verified',self.output)
 
     def test_execute_and_summary(self):
-        with patch.dict(os.environ,{'UASEF_ALLOWED_TEST':'visible','UASEF_LEAK_TEST_SECRET':'private'}):
+        # Clearing and repopulating the Windows environment loses empty Git config values.
+        with patch("os.environ", dict(os.environ, UASEF_ALLOWED_TEST="visible", UASEF_LEAK_TEST_SECRET="private")):
             self.assertEqual(self.call('dispatch','API-001','--profile','auto','--execute','--project',str(self.project)),0,self.output)
         with orch.db(self.project) as db:
             self.assertEqual(orch.task(db,'API-001')['status'],'awaiting_review')
@@ -106,7 +107,7 @@ class OpenCodeIntegration(unittest.TestCase):
         self.assertTrue(log.with_name('runner.stderr.log').exists())
 
     def test_error_event_fails_run_even_exit_zero(self):
-        with patch.dict(os.environ,{'UASEF_ALLOWED_TEST':'visible','UASEF_MOCK_ERROR':'yes'}):
+        with patch("os.environ", dict(os.environ, UASEF_ALLOWED_TEST="visible", UASEF_MOCK_ERROR="yes")):
             self.assertEqual(self.call('dispatch','API-001','--profile','opencode','--execute','--project',str(self.project)),1,self.output)
         with orch.db(self.project) as db:
             self.assertEqual(orch.task(db,'API-001')['status'],'failed')
@@ -132,7 +133,7 @@ class OpenCodeIntegration(unittest.TestCase):
         subprocess.run(['git','init','-q',str(self.project)],check=True)
         subprocess.run(['git','-C',str(self.project),'add','AGENTS.md','.agents','.opencode'],check=True)
         subprocess.run(['git','-C',str(self.project),'-c','user.name=Test','-c','user.email=test@example.com','commit','-qm','baseline'],check=True)
-        with patch.dict(os.environ,{'UASEF_ALLOWED_TEST':'visible'}):
+        with patch("os.environ", dict(os.environ, UASEF_ALLOWED_TEST="visible")):
             self.assertEqual(self.call('dispatch','API-001','--profile','opencode','--execute','--worktree','--project',str(self.project)),0,self.output)
         with orch.db(self.project) as db:
             self.assertEqual(orch.task(db,'API-001')['status'],'awaiting_review')

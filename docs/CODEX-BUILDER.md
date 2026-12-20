@@ -1,0 +1,85 @@
+# Build a project with Codex
+
+Write a short assignment in the project root. Start with [the example](../examples/assignment.json).
+A Codex session can draft the file from an idea. Give each feature a unique uppercase
+alphanumeric ID, a title and testable acceptance criteria. Include design direction for
+a visual project. Omit the design field for a service without a UI. Keep private data
+out of the assignment.
+
+## Use from Codex or ChatGPT
+
+Run these commands from the app repository with UASEF installed.
+
+```sh
+uasef builder plan
+uasef builder brief BUILD-ARCH
+uasef builder brief BUILD-ART-API
+```
+
+The planner expands features into a dependency graph. These commands also work in
+a repository without an execution database. They use the installed role and skill
+contracts. They do not read private project state, launch models or assert approval.
+Use the planning brief in the current Codex session, then verify the implementation
+in the actual repository. The planner does not interpret arbitrary prose as a spec.
+
+For a local MCP client with stdio support, configure the executable `uasef` and
+arguments `["builder","mcp","--project","/absolute/path/to/app"]`.
+For Codex CLI the corresponding local configuration is
+
+```toml
+[mcp_servers.uasef]
+command = "uasef"
+args = ["builder", "mcp", "--project", "/absolute/path/to/app"]
+```
+
+Restart after editing the assignment. The server speaks MCP 2025-11-25 over
+stdio. It exposes only `assignment_plan` and `role_brief` with a `task_id`.
+It has no network listener, arbitrary file reads, dispatch or write tools.
+Hosted clients without local stdio support can use exported briefs instead.
+
+## Run tasks through Codex CLI
+
+For a new Git project, install the explicit runner preset. If copying the example
+into a nonempty repository, add `--existing`. Preserve customized profiles by
+merging [the preset](../templates/runners.codex.json) manually for existing installs.
+
+```sh
+uasef init . --adapter codex --harness codex --delivery github
+uasef builder queue
+uasef next
+uasef task list
+```
+
+Queueing is atomic and refuses duplicate IDs. Treat each assignment as one
+baseline per project. After queueing, review any changes to assignment.json
+against queued acceptance criteria. Complete inception and record actual owner
+decisions before dispatch. Review the local runner configuration, skills and
+project verification commands. Install and sign in to Codex CLI separately.
+
+```sh
+uasef dispatch BUILD-ARCH --profile auto
+uasef dispatch BUILD-ARCH --profile auto --execute --worktree
+```
+
+Use a committed Git baseline for worktrees. Review and integrate the branch
+yourself. The runner uses `codex exec --sandbox workspace-write --ephemeral --json -`
+with prompt input from stdin. QA and security route to a read-only profile. A
+custom Codex profile defaults to read-only. No trust, forced approval or sandbox
+bypass flags are added. Provider calls may incur charges. Protect local logs.
+A successful process must emit a completed response without error events. It
+still needs review. This does not establish provider identity or human approval.
+
+After integration, run named checks against a clean commit and have a separate
+reviewer examine evidence. If changes are needed, send specific feedback.
+
+```sh
+uasef builder revise BUILD-ARCH --reviewer Reviewer --feedback "Document how to restore previous versions."
+uasef dispatch BUILD-ARCH --profile auto
+```
+
+Revisions count toward the existing attempt limit. Failed runs still use inspected
+recovery. Only tasks awaiting review can be sent back. Use the existing
+[task review and approval flow](ORCHESTRATION.md) for acceptance, then preview
+`uasef dispatch-ready --profile auto`. Do not use a second profile on the same
+account as proof of independent human review. For actual release evidence see
+[Verified Delivery](VERIFIED-DELIVERY-MILESTONE.md).

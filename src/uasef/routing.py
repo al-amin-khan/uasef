@@ -30,7 +30,7 @@ def evaluate(config, task):
             raise ValueError("Routing entries must be profile names")
         p = profiles.get(name)
         reason = None
-        if not isinstance(p, dict) or p.get("type") not in ("subprocess", "opencode"):
+        if not isinstance(p, dict) or p.get("type") not in ("subprocess", "opencode", "codex"):
             reason = "not a configured executable runner"
         elif p.get("enabled", True) is not True:
             reason = "profile disabled"

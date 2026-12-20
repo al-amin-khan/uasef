@@ -1,0 +1,11 @@
+{
+  "profiles": {
+    "manual": {"type": "manual"},
+    "codex": {"type": "codex", "argv": ["codex"], "sandbox": "workspace-write", "timeout_seconds": 1200},
+    "codex-read": {"type": "codex", "argv": ["codex"], "sandbox": "read-only", "timeout_seconds": 600}
+  },
+  "routing": {
+    "defaults": ["codex"],
+    "by_role": {"security-engineer": ["codex-read"], "qa-engineer": ["codex-read"]}
+  }
+}

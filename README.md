@@ -1,5 +1,9 @@
 # UASEF — Universal AI Software Engineering Framework
 
+**[Build with Codex](docs/CODEX-BUILDER.md)** · Turn a product assignment into
+role briefs, a dependency graph and reviewable tasks. Use the read-only MCP
+tools in a compatible client, or opt into managed Codex CLI execution.
+
 **v0.4.0 with Git-backed project memory + experimental OpenCode integration.** UASEF provides portable Agent Skills, specialist role contracts, evidence-based project inception, task orchestration, persistent handoffs, and human-controlled quality gates. It is **model-agnostic and technology-stack-agnostic**.
 
 > **Starting with only an idea?** Follow [the complete zero-to-production walkthrough](#complete-walkthrough-from-zero-prompt-to-production). UASEF is a workflow coordinator, **not** an autonomous one-prompt software factory. An installed AI coding agent does the research and coding; you review important decisions and verify results.
