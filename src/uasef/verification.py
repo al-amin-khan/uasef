@@ -138,7 +138,9 @@ def load_task(project, task_id):
         return orchestrator.task(conn, task_id)
 
 
-def execute_suite(project):
+def execute_suite(project, jobs=1):
+    if not 1 <= jobs <= 8:
+        raise ValueError("Verification jobs must be between 1 and 8")
     head = revision(project)
     policy, policy_hash = read_policy(project)
     if "checks" not in policy:
@@ -146,14 +148,28 @@ def execute_suite(project):
     require_committed_policy(project, policy)
     started = memory.stamp()
     unchanged = current_revision(project, head)
+    checks = sorted(policy["checks"].items())
     results = []
-    for name, check in sorted(policy["checks"].items()):
-        if not unchanged:
-            results.append({"name": name, "status": "NOT_RUN", "reason": "Repository changed"})
-            continue
+
+    def check_one(item):
+        name, check = item
+        if not unchanged or (jobs > 1 and not current_revision(project, head)):
+            return {"name": name, "status": "NOT_RUN", "reason": "Repository changed"}, False
         code = run_command(project, check["argv"], check.get("timeout", 300))
-        unchanged = current_revision(project, head)
-        results.append({"name": name, "status": "PASS" if code == 0 and unchanged else "FAIL", "exit_code": code})
+        clean = current_revision(project, head)
+        return {"name": name, "status": "PASS" if code == 0 and clean else "FAIL", "exit_code": code}, clean
+
+    if jobs == 1:
+        for item in checks:
+            row, unchanged = check_one(item)
+            results.append(row)
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            for row, clean in pool.map(check_one, checks):
+                results.append(row)
+                unchanged = unchanged and clean
+        unchanged = unchanged and current_revision(project, head)
     return {"commit": head, "policy_sha256": policy_hash, "started_at": started,
             "checks": results, "unchanged": unchanged,
             "passed": unchanged and all(check["status"] == "PASS" for check in results)}
@@ -222,7 +238,7 @@ def run(args):
             raise ValueError("--include requires --bundle")
         if args.bundle:
             target = release_bundle.validate(args.project, args.bundle, args.include)
-        report = execute_suite(args.project)
+        report = execute_suite(args.project, jobs=args.jobs)
         if args.bundle and report["passed"]:
             report["bundle"] = release_bundle.build(args.project, target, args.include, report["commit"])
         print(json.dumps({**report, "schema_version": 1, "kind": "application_verification",
@@ -254,6 +270,7 @@ def attach(sub):
         p.add_argument("--project", default=".")
         p.set_defaults(func=run)
         if name == "ci":
+            p.add_argument("--jobs", type=int, default=1, help="Parallel independent application checks (1-8)")
             p.add_argument("--bundle", help="Write a new release ZIP outside the project on success")
             p.add_argument("--include", action="append", help="Exact tracked file to package, repeat per file")
         if name == "run":

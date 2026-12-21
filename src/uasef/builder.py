@@ -192,6 +192,7 @@ def attach(sub):
                                 help="On findings, run one additional workspace-write session and stop for review")
             change.set_defaults(func=assignment_review.run)
         else:
+            change.add_argument("--resume", help="Failed run result.json for a matching partial working tree")
             change.set_defaults(func=assignment_run.run)
     for action in ("plan", "brief", "queue", "revise", "mcp", "work"):
         parser = actions.add_parser(action)

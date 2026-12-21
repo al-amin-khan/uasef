@@ -66,6 +66,21 @@ codex-summary.json can represent a problem that Codex subsequently fixed.
 When Codex exits early with a log, the summary retains its process exit code
 and command counts. A reported usage limit appears as `failure_kind: usage_limit`
 without copying the provider's message. Review partial work before retrying.
+
+If a failed run printed a checkpoint, inspect its diff first. Supply its private
+`result.json` and repeat the original feature and scope to start a fresh session.
+Preview first, then add `--execute` to continue. There is no background retry.
+
+```sh
+uasef builder implement NOTES --resume "$RESULT" --request "Finish reviewer replies and rerun the tests"
+```
+
+Recovery checks the feature, checkout path, base commit, file list and a digest
+of the partial edits. Changing the files or staging anything stops recovery.
+Only ordinary unstaged files up to 1 MiB each and 200 paths qualify. Deleted
+files, links, hidden paths, assignment changes and selected private paths are
+ineligible. Ignored files are outside this check. Use only your own trusted
+run reports. A checkpoint is a local comparison, not a backup or a signature.
 Only a reviewed commit with passing application checks supplies verification
 evidence. Review the test commands and changes before committing and running
 `uasef verification ci`.
@@ -123,6 +138,36 @@ UASEF reads committed bytes directly, without local edits or generated outputs.
 The report lists the files, byte count and SHA-256. The ZIP comment identifies
 the commit. Rehearse installation and startup in a disposable directory before
 deploying. Packaging does not install dependencies or contact a hosting provider.
+
+For independent checks, `uasef verification ci --jobs 3` can run three checks
+at a time in the same checkout. The default remains sequential. Use separate
+temporary databases and output paths. Commands that depend on each other
+should remain sequential. A changed checkout blocks packaging in either mode.
+
+## Rehearse promotion and rollback
+
+Save the JSON output from `verification ci --bundle` with the corresponding
+archive. Use a private store outside the checkout, one per application. Use
+only bundles and reports from trusted builds. Pass a trusted smoke command
+last. It runs with local user permissions inside a fresh extraction and should
+check startup with disposable data. It receives a restricted environment.
+
+```sh
+uasef release promote --store ../candidates --bundle ../service.zip --report ../service.json --smoke node smoke.js
+uasef release status --store ../candidates
+uasef release rollback --store ../candidates --smoke node smoke.js
+```
+
+Include `smoke.js` in the ZIP for this example or pass an absolute path to
+your own test script. The script must install any dependencies it needs.
+Promotion checks the passing receipt, size, checksum, commit and file list.
+The archive and its expanded contents must each fit within 256 MiB.
+Only after a passing smoke test does UASEF atomically update `release.json`.
+The current and prior ZIPs are addressed by SHA-256. Repeating a promotion
+preserves the prior selection. Rollback rechecks and smoke-tests the prior
+archive before switching. Status verifies both stored checksums. Protect
+the directory and retain an external backup. This selects local artifacts
+only. Deployment, process restarts and database restores are separate steps.
 
 ## Run tasks through Codex CLI
 

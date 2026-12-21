@@ -462,6 +462,8 @@ def main(argv=None):
     attach_backup(sub)
     from .verification import attach as attach_verification
     attach_verification(sub)
+    from .release import attach as attach_release
+    attach_release(sub)
     instruction_resources.attach(sub)
     from .web_quality import attach as attach_web_quality
     attach_web_quality(sub)

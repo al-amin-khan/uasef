@@ -7,7 +7,9 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from unittest.mock import patch
 import zipfile
 
 from readiness_fixture import approved_inception
@@ -55,6 +57,27 @@ class RequiredVerificationTests(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             status = cli.main(list(args))
         return status, out.getvalue(), err.getvalue()
+
+    def test_parallel_checks_overlap_and_keep_order(self):
+        barrier = threading.Barrier(2, timeout=15)
+        def check(project, argv, timeout):
+            barrier.wait()
+            return 0
+        with patch("uasef.verification.run_command", side_effect=check):
+            code, out, err = self.command("verification", "ci", "--jobs", "2")
+        self.assertEqual(code, 0, err)
+        self.assertEqual([row["name"] for row in json.loads(out)["checks"]], ["integration", "unit"])
+        self.assertEqual(self.command("verification", "ci", "--jobs", "9")[0], 2)
+
+    def test_parallel_mutation_blocks_bundle(self):
+        self.write_policy("open('unexpected', 'w').close()")
+        self.commit()
+        target = self.project.parent / "unexpected.zip"
+        code, out, err = self.command("verification", "ci", "--jobs", "2",
+                                      "--bundle", str(target), "--include", "review.md")
+        self.assertEqual(code, 1, err)
+        self.assertFalse(json.loads(out)["unchanged"])
+        self.assertFalse(target.exists())
 
     def test_bundle_uses_only_requested_committed_files_after_checks(self):
         target = self.project.parent / "app.zip"
