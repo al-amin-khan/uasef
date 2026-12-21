@@ -5,6 +5,8 @@ role briefs, a dependency graph and reviewable tasks. Use the read-only MCP
 tools in a compatible client, or opt into managed Codex CLI execution.
 In an existing Git app with a standalone assignment, preview a change with
 `uasef builder implement FEATURE_ID --request "Describe the change"`.
+After committing, use [a separate read-only review and release check](docs/CODEX-BUILDER.md#review-a-committed-change)
+to catch findings and package selected files from the tested commit.
 
 **v0.4.0 with Git-backed project memory + experimental OpenCode integration.** UASEF provides portable Agent Skills, specialist role contracts, evidence-based project inception, task orchestration, persistent handoffs, and human-controlled quality gates. It is **model-agnostic and technology-stack-agnostic**.
 

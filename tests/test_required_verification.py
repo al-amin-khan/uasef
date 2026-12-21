@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 from readiness_fixture import approved_inception
 from uasef import cli, memory, orchestrator
@@ -53,6 +55,31 @@ class RequiredVerificationTests(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             status = cli.main(list(args))
         return status, out.getvalue(), err.getvalue()
+
+    def test_bundle_uses_only_requested_committed_files_after_checks(self):
+        target = self.project.parent / "app.zip"
+        args = ("verification", "ci", "--bundle", str(target), "--include", "review.md")
+        code, out, err = self.command(*args)
+        self.assertEqual(code, 0, err)
+        report = json.loads(out)
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["bundle"]["sha256"], hashlib.sha256(target.read_bytes()).hexdigest())
+        with zipfile.ZipFile(target) as archive:
+            self.assertEqual(archive.namelist(), ["review.md"])
+            self.assertEqual(archive.comment.decode(), report["commit"])
+            self.assertIn(b"work-order creation", archive.read("review.md"))
+        self.assertEqual(self.command(*args)[0], 2)
+
+    def test_bundle_rejects_bad_inputs_and_failed_checks(self):
+        target = self.project.parent / "app.zip"
+        args = ("verification", "ci", "--bundle", str(target))
+        for name in ("../review.md", ".env", "data/private", "tests/*", "missing.md"):
+            self.assertEqual(self.command(*args, "--include", name)[0], 2)
+        self.assertEqual(self.command(*args)[0], 2)
+        self.write_policy("raise SystemExit(1)")
+        self.commit()
+        self.assertEqual(self.command(*args, "--include", "review.md")[0], 1)
+        self.assertFalse(target.exists())
 
     def run_checks(self, status=0):
         code, out, err = self.command("verification", "run", "--task", "API-001")

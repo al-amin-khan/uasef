@@ -23,7 +23,8 @@ def prompt_for(data, feature, request):
         "Use the following responsibilities in this single session. Implement, run the "
         "relevant tests, repair failures and retest. Do not spawn agents, access live data, "
         "use credentials, modify CI or verification policy, commit, push, publish or approve. "
-        "Leave the diff for review. Report actual commands, results and outstanding issues."
+        "Leave the diff for review. Check that new documentation links resolve to files "
+        "included in the repository. Report actual commands, results and outstanding issues."
     ]
     skills = set()
     for t in tasks:
@@ -34,12 +35,25 @@ def prompt_for(data, feature, request):
     return "\n\n".join(parts)
 
 
-def prepare(root, args):
+def require_standalone(root):
     for name in ("state.json", "orchestration.sqlite3"):
         path = root / ".uasef" / name
         if path.exists() or path.is_symlink():
             raise ValueError("Managed project: use builder work to enforce readiness and approvals")
+
+
+def prepare(root, args):
+    require_standalone(root)
     return prompt_for(builder.plan(root), args.feature, args.request)
+
+
+def codex_profile(args, sandbox):
+    profile = {"type": "codex", "argv": ["codex"], "sandbox": sandbox,
+               "timeout_seconds": 1200, "max_output_bytes": 8388608}
+    if args.model is not None:
+        profile["model"] = args.model
+    codex_runner.command(profile)
+    return profile
 
 
 def changes(root, head):
@@ -52,8 +66,7 @@ def changes(root, head):
 def execute(root, args):
     head = verification.revision(root)
     prompt = prepare(root, args)
-    profile = {"type": "codex", "argv": ["codex"], "sandbox": "workspace-write",
-               "timeout_seconds": 1200, "max_output_bytes": 8388608}
+    profile = codex_profile(args, "workspace-write")
     codex_runner.ensure_installed(profile)
     folder = Path(tempfile.mkdtemp(prefix="uasef-codex-"))
     source = folder / "prompt.md"
@@ -67,7 +80,7 @@ def execute(root, args):
             code, error = 1, "HEAD changed during execution. Inspect the repository."
         elif not paths:
             code, error = 1, "Codex returned without a reviewable change."
-        elif any(path.startswith((".github/workflows/", ".uasef/")) for path in paths):
+        elif any(path.lower().startswith((".github/workflows/", ".uasef/")) for path in paths):
             code, error = 1, "Unexpected workflow or UASEF changes. Inspect the repository."
     result = {"base": head, "feature": args.feature, "exit_code": code,
               "files": paths, "verified": False}

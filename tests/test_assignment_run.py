@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from uasef import assignment_run, cli, codex_runner, worker_lock
+from uasef import assignment_run, cli, codex_runner, verification, worker_lock
 
 
 @unittest.skipUnless(shutil.which("git"), "Git required")
@@ -41,6 +41,82 @@ class AssignmentRun(unittest.TestCase):
         with contextlib.redirect_stdout(self.out), contextlib.redirect_stderr(self.out):
             return cli.main(["builder", "implement", feature, "--request", "Add replies",
                              "--project", str(self.root), *args])
+
+    def candidate(self, status=0):
+        policy = self.root / ".uasef/verification-policy.json"
+        policy.parent.mkdir()
+        policy.write_text(json.dumps({"required": True, "checks": {
+            "unit": {"argv": [sys.executable, "-c", f"raise SystemExit({status})"]}}}))
+        self.git("add", ".uasef/verification-policy.json")
+        self.git("-c", "user.email=test@example.invalid", "-c", "user.name=Test", "commit", "-qm", "policy")
+        self.base = verification.revision(self.root)
+        (self.root / "app.txt").write_text("new feature")
+        self.git("add", "app.txt")
+        self.git("-c", "user.email=test@example.invalid", "-c", "user.name=Test", "commit", "-qm", "candidate")
+        self.head = verification.revision(self.root)
+
+    def review(self, *args):
+        with contextlib.redirect_stdout(self.out), contextlib.redirect_stderr(self.out):
+            return cli.main(["builder", "review", "ART", "--request", "Add replies", "--base=" + self.base,
+                             "--project", str(self.root), *args])
+
+    def report(self, *findings):
+        payload = {"commit": self.head, "summary": "Inspected the change", "findings": findings}
+        item = {"type": "agent_message", "text": json.dumps(payload)}
+        (self.log / "runner.log").write_text(json.dumps({"type": "item.completed", "item": item}) + "\n")
+        self.runner.return_value = (0, "")
+
+    def test_review_runs_named_checks_before_separate_read_only_session(self):
+        self.candidate()
+        with patch.object(verification, "execute_suite") as suite:
+            self.assertEqual(self.review(), 0)
+            self.assertIn(self.head, self.out.getvalue())
+            suite.assert_not_called()
+            self.runner.assert_not_called()
+        self.report()
+        self.assertEqual(self.review("--model", "review-model", "--execute"), 0, self.out.getvalue())
+        profile = self.runner.call_args.args[2]
+        self.assertEqual((profile["sandbox"], profile["model"]), ("read-only", "review-model"))
+        result = json.loads((self.log / "result.json").read_text())
+        self.assertEqual(result["status"], "no_findings")
+        self.assertEqual(result["verification"]["commit"], self.head)
+        self.assertTrue(result["verification"]["passed"])
+        self.assertFalse(result["approved"])
+        self.assertEqual(verification.revision(self.root), self.head)
+
+    def test_findings_invalid_output_and_provider_failure_stop_review(self):
+        self.candidate()
+        self.report("app.txt:1 Incorrect version")
+        self.assertEqual(self.review("--execute"), 1)
+        self.assertEqual(json.loads((self.log / "result.json").read_text())["status"], "findings")
+        self.report()
+        log = self.log / "runner.log"
+        log.write_text(log.read_text().replace(self.head, self.base))
+        self.assertEqual(self.review("--execute"), 1)
+        log.write_text("not a report")
+        self.assertEqual(self.review("--execute"), 1)
+        self.runner.return_value = (124, "timeout")
+        self.assertEqual(self.review("--execute"), 124)
+
+    def test_failed_checks_invalid_base_and_policy_edits_skip_reviewer(self):
+        initial = verification.revision(self.root)
+        self.candidate(1)
+        self.assertEqual(self.review("--execute"), 1)
+        for self.base in (initial, self.head, "--help", "0" * 40):
+            self.assertEqual(self.review("--execute"), 2)
+        self.runner.assert_not_called()
+
+    def test_stale_review_is_discarded(self):
+        self.candidate()
+        self.report()
+        def mutate(*args):
+            (self.root / "app.txt").write_text("unexpected change")
+            return 0, ""
+        self.runner.side_effect = mutate
+        self.assertEqual(self.review("--execute"), 1)
+        result = json.loads((self.log / "result.json").read_text())
+        self.assertEqual(result["status"], "stale")
+        self.assertNotIn("review", result)
 
     def test_preview_includes_each_layer_without_launch(self):
         self.assertEqual(self.invoke(), 0)
@@ -97,6 +173,14 @@ class AssignmentRun(unittest.TestCase):
         with patch.object(sys, "prefix", str(self.root)), patch.object(sys, "executable", str(scripts / "python")):
             env = codex_runner.environment({}, "BUILD-ART", "codex", "prompt.md")
         self.assertEqual(env["PATH"].split(os.pathsep)[0], str(scripts))
+
+    def test_windows_cache_locations_survive_environment_filter(self):
+        with patch.dict(os.environ, {"SYSTEMDRIVE": "C:", "PROGRAMDATA": "C:/ProgramData",
+                                     "PRIVATE_TEST_TOKEN": "private"}):
+            env = codex_runner.environment({}, "BUILD-ART", "codex", "prompt.md")
+        self.assertEqual(env["SYSTEMDRIVE"], "C:")
+        self.assertEqual(env["PROGRAMDATA"], "C:/ProgramData")
+        self.assertNotIn("PRIVATE_TEST_TOKEN", env)
 
     def test_recovered_command_failure_is_not_turn_failure(self):
         path = self.log / "runner.log"

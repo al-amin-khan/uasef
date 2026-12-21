@@ -74,6 +74,48 @@ Installed virtual environments put their own CLI first on the Codex worker's
 PATH. This lets a worker use the same builder even if another installation is
 present. Existing managed projects continue to use the task queue below.
 
+## Review a committed change
+
+Save the full starting commit from `git rev-parse HEAD` before implementation.
+Review the changes locally and commit them on a feature branch. Use the same
+request in a fresh review. Activate the environment containing UASEF first so
+that checks invoking `python` can import the same installation.
+
+```sh
+uasef builder review NOTES --base "$BASE" --request "Let reviewers reply to an open note"
+uasef builder review NOTES --base "$BASE" --request "Let reviewers reply to an open note" --execute
+```
+
+Preview reads the local assignment and Git history. Execution requires a clean
+standalone repository and a trusted, committed verification policy. UASEF runs
+the named checks locally with your permissions. If they pass, a separate
+ephemeral Codex session inspects the diff in read-only mode. Both review and
+implementation accept an optional `--model` supported by your Codex account.
+Each execution may consume provider usage. Keep private data out of the checkout.
+
+The printed private directory contains `result.json` with the exact commit,
+check results and review findings. A nonzero exit means stop. Repair findings
+on the branch and repeat with the original base. A changed checkout, invalid
+response, empty diff or changes to workflow or UASEF configuration cannot
+pass this review. Review infrastructure changes separately. A successful
+review records no approval and cannot authorize a release.
+
+## Package a checked commit
+
+```sh
+uasef verification ci --bundle ../service.zip --include server.js --include package.json --include package-lock.json
+```
+
+The optional ZIP is created only after the named checks pass on a clean commit.
+Choose an unused path outside the repository. Repeat `--include` for every
+required regular file using its exact Git path, including any nested assets.
+Directories, links, glob patterns and hidden paths are rejected. Review this
+list for sensitive content. File names cannot establish that contents are safe.
+UASEF reads committed bytes directly, without local edits or generated outputs.
+The report lists the files, byte count and SHA-256. The ZIP comment identifies
+the commit. Rehearse installation and startup in a disposable directory before
+deploying. Packaging does not install dependencies or contact a hosting provider.
+
 ## Run tasks through Codex CLI
 
 For a new Git project, install the explicit runner preset. If copying the example
