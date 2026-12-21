@@ -217,7 +217,14 @@ def gate(project, identifier=None, task=None):
 
 def run(args):
     if args.verification_action == "ci":
+        from . import release_bundle
+        if args.include and not args.bundle:
+            raise ValueError("--include requires --bundle")
+        if args.bundle:
+            target = release_bundle.validate(args.project, args.bundle, args.include)
         report = execute_suite(args.project)
+        if args.bundle and report["passed"]:
+            report["bundle"] = release_bundle.build(args.project, target, args.include, report["commit"])
         print(json.dumps({**report, "schema_version": 1, "kind": "application_verification",
                           "finished_at": memory.stamp()}, indent=2))
         return 0 if report["passed"] else 1
@@ -246,6 +253,9 @@ def attach(sub):
         p = actions.add_parser(name, help=help_text)
         p.add_argument("--project", default=".")
         p.set_defaults(func=run)
+        if name == "ci":
+            p.add_argument("--bundle", help="Write a new release ZIP outside the project on success")
+            p.add_argument("--include", action="append", help="Exact tracked file to package, repeat per file")
         if name == "run":
             p.add_argument("--task", help="Run the committed required checks for this task")
             p.add_argument("--timeout", type=int)
