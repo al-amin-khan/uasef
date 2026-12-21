@@ -63,6 +63,9 @@ writes or undo them. Inspect the diff even after a failure. The printed local
 temporary directory contains the prompt, output logs, and a result with the base
 commit and changed paths. Keep these private. An unsuccessful command in
 codex-summary.json can represent a problem that Codex subsequently fixed.
+When Codex exits early with a log, the summary retains its process exit code
+and command counts. A reported usage limit appears as `failure_kind: usage_limit`
+without copying the provider's message. Review partial work before retrying.
 Only a reviewed commit with passing application checks supplies verification
 evidence. Review the test commands and changes before committing and running
 `uasef verification ci`.

@@ -18,6 +18,36 @@ print(json.dumps({"type":"turn.completed"}))
 
 
 class CodexTests(unittest.TestCase):
+    def test_interrupted_run_keeps_safe_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "runner.log"
+            log.write_text('{"type":"item.completed","item":{"type":"command_execution","exit_code":0}}\n'
+                           '{"type":"turn.failed","error":{"message":"Usage limit reached for PRIVATE"}}\n')
+            with patch.object(codex_runner, "run", return_value=(1, "")), patch.object(
+                    codex_runner, "environment", return_value={}):
+                code, message = codex_runner.execute("codex", {"argv": ["codex"]}, None, log, tmp, "", 1, None)
+            summary = json.loads(log.with_name("codex-summary.json").read_text())
+            self.assertEqual(code, 1)
+            self.assertIn("usage limit", message)
+            self.assertEqual(summary["failure_kind"], "usage_limit")
+            self.assertEqual(summary["commands"], 1)
+            self.assertTrue(summary["failed"])
+            self.assertFalse(summary["verified"])
+            self.assertNotIn("PRIVATE", str(summary) + message)
+
+    def test_timeout_preserves_process_error_and_partial_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "runner.log"
+            log.write_text('{"type":"item.completed","item":{"type":"agent_message","text":"usage limit"}}\n{')
+            with patch.object(codex_runner, "run", return_value=(124, "Runner timeout")), patch.object(
+                    codex_runner, "environment", return_value={}):
+                result = codex_runner.execute("codex", {"argv": ["codex"]}, None, log, tmp, "", 1, None)
+            self.assertEqual(result, (124, "Runner timeout"))
+            summary = json.loads(log.with_name("codex-summary.json").read_text())
+            self.assertTrue(summary["failed"])
+            self.assertEqual(summary["exit_code"], 124)
+            self.assertNotIn("failure_kind", summary)
+
     def test_cli_contract(self):
         with tempfile.TemporaryDirectory() as temp:
             p = Path(temp)
