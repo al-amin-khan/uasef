@@ -1,0 +1,110 @@
+"""Use a real disposable Git checkout without accessing a model or user data."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from uasef import assignment_run, cli, codex_runner, worker_lock
+
+
+@unittest.skipUnless(shutil.which("git"), "Git required")
+class AssignmentRun(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.log = self.root / ".git" / "test-run"
+        self.git("init", "-q")
+        spec = {"name": "Example", "goal": "Review artwork", "design": "Responsive",
+                "features": [{"id": "ART", "title": "Feedback", "acceptance": "Save comments"}]}
+        (self.root / "assignment.json").write_text(json.dumps(spec))
+        self.git("add", "assignment.json")
+        self.git("-c", "user.email=test@example.invalid", "-c", "user.name=Test", "commit", "-qm", "base")
+        self.log.mkdir()
+        self.out = io.StringIO()
+        self.runner = patch.object(assignment_run.executor, "execute").start()
+        self.addCleanup(patch.stopall)
+        patch.object(codex_runner, "ensure_installed").start()
+        patch.object(assignment_run.tempfile, "mkdtemp", return_value=str(self.log)).start()
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+    def invoke(self, *args, feature="ART"):
+        with contextlib.redirect_stdout(self.out), contextlib.redirect_stderr(self.out):
+            return cli.main(["builder", "implement", feature, "--request", "Add replies",
+                             "--project", str(self.root), *args])
+
+    def test_preview_includes_each_layer_without_launch(self):
+        self.assertEqual(self.invoke(), 0)
+        for suffix in ("API", "UI", "QA"):
+            self.assertIn("BUILD-ART-" + suffix, self.out.getvalue())
+        self.assertEqual(self.invoke("--execute", feature="UNKNOWN"), 2)
+        self.runner.assert_not_called()
+
+    def test_no_managed_or_dirty_or_concurrent_run(self):
+        with worker_lock.own(self.root / ".git", "standalone"):
+            self.assertEqual(self.invoke("--execute"), 2)
+        (self.root / "pending.txt").write_text("uncommitted")
+        self.assertEqual(self.invoke("--execute"), 2)
+        (self.root / ".uasef").mkdir()
+        (self.root / ".uasef/state.json").write_text("{}")
+        self.assertEqual(self.invoke(), 2)
+        self.assertIn("Managed project", self.out.getvalue())
+        self.runner.assert_not_called()
+
+    def test_no_change_or_failed_run_is_not_success(self):
+        self.runner.return_value = (0, "")
+        self.assertEqual(self.invoke("--execute"), 1)
+        self.runner.return_value = (124, "timeout")
+        self.assertEqual(self.invoke("--execute"), 124)
+        self.assertEqual(self.runner.call_count, 2)
+
+    def test_unexpected_workflow_edit_is_reported(self):
+        def edit(*args):
+            folder = self.root / ".github/workflows"
+            folder.mkdir(parents=True)
+            (folder / "ci.yml").write_text("changed")
+            return 0, ""
+        self.runner.side_effect = edit
+        self.assertEqual(self.invoke("--execute"), 1)
+        self.assertIn("Unexpected workflow", self.out.getvalue())
+
+    def test_success_records_unverified_diff(self):
+        def edit(root, name, profile, source, log, cwd, task_id):
+            self.assertEqual(profile["sandbox"], "workspace-write")
+            self.assertEqual(task_id, "BUILD-ART")
+            self.assertIn("Add replies", source.read_text(encoding="utf-8"))
+            (root / "notes.txt").write_text("changes")
+            return 0, ""
+        self.runner.side_effect = edit
+        self.assertEqual(self.invoke("--execute"), 0, self.out.getvalue())
+        result = json.loads((self.log / "result.json").read_text())
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["files"], ["notes.txt"])
+
+    def test_venv_launcher_precedes_stale_install(self):
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        (scripts / ("uasef.exe" if os.name == "nt" else "uasef")).touch()
+        with patch.object(sys, "prefix", str(self.root)), patch.object(sys, "executable", str(scripts / "python")):
+            env = codex_runner.environment({}, "BUILD-ART", "codex", "prompt.md")
+        self.assertEqual(env["PATH"].split(os.pathsep)[0], str(scripts))
+
+    def test_recovered_command_failure_is_not_turn_failure(self):
+        path = self.log / "runner.log"
+        events = [{"type": "item.completed", "item": {"type": "command_execution", "exit_code": code}}
+                  for code in (1, 0)]
+        events.extend([{"type": "item.completed", "item": {"type": "agent_message", "text": "Done"}},
+                       {"type": "turn.completed"}])
+        path.write_text("\n".join(map(json.dumps, events)))
+        summary = codex_runner.inspect_log(path)
+        self.assertEqual((summary["commands"], summary["unsuccessful_commands"]), (2, 1))
+        self.assertFalse(summary["failed"] or summary["verified"])
