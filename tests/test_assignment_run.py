@@ -118,6 +118,27 @@ class AssignmentRun(unittest.TestCase):
         self.assertEqual(result["status"], "stale")
         self.assertNotIn("review", result)
 
+    def test_opt_in_repair_runs_once_and_still_requires_new_review(self):
+        self.candidate()
+        self.report("app.txt:1 Wrong revision")
+        repair_dir = self.log / "repair"
+        repair_dir.mkdir()
+        with patch.object(assignment_run.tempfile, "mkdtemp", side_effect=[str(self.log), str(repair_dir)]):
+            def run(root, name, profile, prompt, log, cwd, task):
+                if name == "codex-read":
+                    return 0, ""
+                self.assertEqual(profile["sandbox"], "workspace-write")
+                self.assertIn("Wrong revision", prompt.read_text(encoding="utf-8"))
+                (root / "app.txt").write_text("corrected")
+                return 0, ""
+            self.runner.side_effect = run
+            self.assertEqual(self.review("--repair", "--execute"), 1)
+        self.assertEqual(self.runner.call_count, 2)
+        result = json.loads((self.log / "result.json").read_text())
+        self.assertEqual(result["status"], "repair_pending")
+        self.assertFalse(result["approved"])
+        self.assertFalse(json.loads((repair_dir / "result.json").read_text())["verified"])
+
     def test_preview_includes_each_layer_without_launch(self):
         self.assertEqual(self.invoke(), 0)
         for suffix in ("API", "UI", "QA"):

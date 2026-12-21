@@ -100,6 +100,14 @@ response, empty diff or changes to workflow or UASEF configuration cannot
 pass this review. Review infrastructure changes separately. A successful
 review records no approval and cannot authorize a release.
 
+Add `--repair` to `builder review` to request one extra Codex session only
+when the reviewer returns valid findings. This session can write to the
+workspace. It receives the original assignment and the findings, runs under
+the same checkout lock and leaves a diff. The command still exits nonzero
+with `repair_pending` on a successful repair. Inspect and commit it before
+reviewing again. Failed checks, provider errors and stale reports never
+trigger automatic repair. There is no retry loop or automatic commit.
+
 ## Package a checked commit
 
 ```sh

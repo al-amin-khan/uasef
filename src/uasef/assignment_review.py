@@ -55,7 +55,12 @@ def read_report(log, head):
             last = item.get("text")
     if not isinstance(last, str) or len(last) > 32000:
         raise ValueError("Missing or oversized review")
-    report = json.loads(last)
+    def unique_fields(pairs):
+        if len(pairs) != len(dict(pairs)):
+            raise ValueError("Duplicate review fields")
+        return dict(pairs)
+
+    report = json.loads(last, object_pairs_hook=unique_fields)
     if (not isinstance(report, dict) or set(report) != {"commit", "summary", "findings"}
             or report["commit"] != head or not isinstance(report["findings"], list)
             or not all(isinstance(s, str) and s.strip() for s in [report["summary"], *report["findings"]])):
@@ -94,6 +99,13 @@ def execute(root, args, head, prompt, profile):
         return finish("invalid", 1, "Missing, malformed or stale review. Inspect the private log.")
     result["review"] = review
     if review["findings"]:
+        if args.repair:
+            finish("findings", 1, "Findings recorded. Starting one workspace-write repair.")
+            code = assignment_run.execute(root, args, findings=review["findings"], expected_head=head)
+            result["repair_exit_code"] = code
+            if code:
+                return finish("repair_failed", code, "Repair failed. Inspect any partial changes.")
+            return finish("repair_pending", 1, "Inspect and commit the repair, then review again from the same base.")
         return finish("findings", 1, "Review found issues. Inspect result.json and rerun after repairs.")
     return finish("no_findings", 0, "Checks passed. No findings reported. No approval recorded.")
 
@@ -103,6 +115,8 @@ def run(args):
     profile = assignment_run.codex_profile(args, "read-only")
     if not args.execute:
         print(prepare(root, args)[1])
+        if args.repair:
+            print("On findings, --execute will also run one workspace-write Codex session.")
         return 0
     git_dir = memory.git(root, "rev-parse", "--absolute-git-dir", required=True)
     with worker_lock.own(git_dir, "standalone"):

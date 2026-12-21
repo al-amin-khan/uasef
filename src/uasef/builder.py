@@ -188,6 +188,8 @@ def attach(sub):
         change.add_argument("--execute", action="store_true")
         if action == "review":
             change.add_argument("--base", required=True, help="Full ancestor commit SHA before implementation")
+            change.add_argument("--repair", action="store_true",
+                                help="On findings, run one additional workspace-write session and stop for review")
             change.set_defaults(func=assignment_review.run)
         else:
             change.set_defaults(func=assignment_run.run)
