@@ -16,16 +16,22 @@ def validate(root, output, files):
         raise ValueError("Choose a new .zip outside the project")
     if target.exists() or target.is_symlink() or not target.parent.is_dir():
         raise ValueError("Bundle destination must be a new file in an existing directory")
-    if not files or len({name.casefold() for name in files}) != len(files):
+    validate_files(files)
+    return target
+
+
+def validate_files(files):
+    if not files or not all(isinstance(name, str) for name in files) or len({name.casefold() for name in files}) != len(files):
         raise ValueError("List distinct release files with --include")
     for name in files:
         parts = name.split("/")
         if (not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", part) and not part.endswith(".")
                     for part in parts)
-                or any(part.lower() in {"data", "node_modules", "test-results"} for part in parts)
+                or any(part.lower() in {"data", "node_modules", "test-results"} or
+                       re.fullmatch(r"(?i)(?:con|prn|aux|nul|com[0-9]|lpt[0-9])", part.split(".")[0])
+                       for part in parts)
                 or name.lower().endswith((".sqlite", ".sqlite3", ".db", ".pem", ".key"))):
             raise ValueError(f"Unsupported bundle path: {name}")
-    return target
 
 
 def build(root, target, files, commit):

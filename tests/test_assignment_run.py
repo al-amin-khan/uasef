@@ -35,7 +35,8 @@ class AssignmentRun(unittest.TestCase):
         patch.object(assignment_run.tempfile, "mkdtemp", return_value=str(self.log)).start()
 
     def git(self, *args):
-        subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+        process = subprocess.run(["git", *args], cwd=self.root, capture_output=True)
+        self.assertEqual(process.returncode, 0, process.stderr.decode(errors="replace"))
 
     def invoke(self, *args, feature="ART"):
         with contextlib.redirect_stdout(self.out), contextlib.redirect_stderr(self.out):
@@ -164,6 +165,41 @@ class AssignmentRun(unittest.TestCase):
         self.assertEqual(self.invoke("--execute"), 124)
         self.assertEqual(self.runner.call_count, 2)
 
+    def test_resume_only_an_unchanged_partial_diff_after_failure(self):
+        source = self.root / "app.txt"
+        def interrupt(*args):
+            source.write_text("partial")
+            return 124, "timeout"
+        self.runner.side_effect = interrupt
+        self.assertEqual(self.invoke("--execute"), 124)
+        result = str(self.log / "result.json")
+        self.assertEqual(self.invoke("--resume", result), 0)
+        self.assertIn("interrupted implementation", self.out.getvalue())
+        self.assertEqual(self.invoke("--resume", result, "--execute", feature="OTHER"), 2)
+        source.write_text("another")
+        self.assertEqual(self.invoke("--resume", result, "--execute"), 2)
+        source.write_text("partial")
+        self.git("add", "app.txt")
+        self.assertEqual(self.invoke("--resume", result, "--execute"), 2)
+        self.git("restore", "--staged", "app.txt")
+        self.assertEqual(self.runner.call_count, 1)
+        def resume(*args):
+            self.assertEqual(source.read_text(), "partial")
+            source.write_text("complete")
+            return 0, ""
+        self.runner.side_effect = resume
+        self.assertEqual(self.invoke("--resume", result, "--execute"), 0, self.out.getvalue())
+        self.assertEqual(source.read_text(), "complete")
+
+    def test_workflow_changes_are_never_resumable(self):
+        def interrupt(*args):
+            (self.root / ".github").mkdir()
+            (self.root / ".github/config").write_text("test")
+            return 1, "error"
+        self.runner.side_effect = interrupt
+        self.assertEqual(self.invoke("--execute"), 1)
+        self.assertNotIn("checkpoint", json.loads((self.log / "result.json").read_text()))
+
     def test_unexpected_workflow_edit_is_reported(self):
         def edit(*args):
             folder = self.root / ".github/workflows"
@@ -196,8 +232,9 @@ class AssignmentRun(unittest.TestCase):
         self.assertEqual(env["PATH"].split(os.pathsep)[0], str(scripts))
 
     def test_windows_cache_locations_survive_environment_filter(self):
-        with patch.dict(os.environ, {"SYSTEMDRIVE": "C:", "PROGRAMDATA": "C:/ProgramData",
-                                     "PRIVATE_TEST_TOKEN": "private"}):
+        # Restoring os.environ in place can drop empty Git config values on Windows.
+        with patch.object(os, "environ", {**os.environ, "SYSTEMDRIVE": "C:", "PROGRAMDATA": "C:/ProgramData",
+                                          "PRIVATE_TEST_TOKEN": "private"}):
             env = codex_runner.environment({}, "BUILD-ART", "codex", "prompt.md")
         self.assertEqual(env["SYSTEMDRIVE"], "C:")
         self.assertEqual(env["PROGRAMDATA"], "C:/ProgramData")
