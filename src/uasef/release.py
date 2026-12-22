@@ -140,10 +140,11 @@ def run(args):
 
 
 def attach(sub):
-    from . import supervisor
+    from . import supervisor, watch
     actions = sub.add_parser("release", help="Manage local checked release bundles").add_subparsers(
         dest="operation", required=True)
     supervisor.attach(actions)
+    watch.attach(actions)
     for name in ("promote", "rollback", "status"):
         parser = actions.add_parser(name)
         parser.add_argument("--store", required=True, help="Dedicated release directory for this app")
