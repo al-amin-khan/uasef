@@ -165,6 +165,23 @@ class AssignmentRun(unittest.TestCase):
         self.assertEqual(self.invoke("--execute"), 124)
         self.assertEqual(self.runner.call_count, 2)
 
+    def test_limited_run_hands_off_original_scope_without_provider_log(self):
+        def interrupt(*args):
+            (self.root / "app.txt").write_text("partial")
+            (self.log / "codex-summary.json").write_text(json.dumps(
+                {"failure_kind": "usage_limit", "message": "private provider detail"}))
+            return 1, "limit"
+        self.runner.side_effect = interrupt
+        self.assertEqual(self.invoke("--execute"), 1)
+        result = json.loads((self.log / "result.json").read_text())
+        self.assertEqual(result["failure_kind"], "usage_limit")
+        handoff = (self.log / "handoff.md").read_text(encoding="utf-8")
+        self.assertIn(result["base"], handoff)
+        self.assertIn("app.txt", handoff)
+        self.assertIn("Requested change:", handoff)
+        self.assertNotIn("private provider detail", handoff)
+        self.assertEqual(self.runner.call_count, 1)
+
     def test_resume_only_an_unchanged_partial_diff_after_failure(self):
         source = self.root / "app.txt"
         def interrupt(*args):
