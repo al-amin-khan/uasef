@@ -55,20 +55,24 @@ def checked_bytes(path, entry):
     return content
 
 
+def extract(content, entry, root):
+    root.mkdir()
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            if (archive.comment != entry["commit"].encode("ascii")
+                    or sorted(archive.namelist()) != sorted(entry["files"])
+                    or sum(i.file_size for i in archive.infolist()) > LIMIT
+                    or any(not stat.S_ISREG(i.external_attr >> 16) for i in archive.infolist())):
+                raise ValueError("Unexpected archive contents or commit")
+            archive.extractall(root)
+    except (zipfile.BadZipFile, NotImplementedError) as exc:
+        raise ValueError("Invalid release archive") from exc
+
+
 def rehearse(content, entry, argv, timeout):
     with tempfile.TemporaryDirectory(prefix="uasef-smoke-") as tmp:
         root = Path(tmp) / "app"
-        root.mkdir()
-        try:
-            with zipfile.ZipFile(io.BytesIO(content)) as archive:
-                if (archive.comment != entry["commit"].encode("ascii")
-                        or sorted(archive.namelist()) != sorted(entry["files"])
-                        or sum(i.file_size for i in archive.infolist()) > LIMIT
-                        or any(not stat.S_ISREG(i.external_attr >> 16) for i in archive.infolist())):
-                    raise ValueError("Unexpected archive contents or commit")
-                archive.extractall(root)
-        except (zipfile.BadZipFile, NotImplementedError) as exc:
-            raise ValueError("Invalid release archive") from exc
+        extract(content, entry, root)
         env = _environment({}, "SMOKE", "release", "")
         code, error = managed_process.run(argv, root, env, timeout, Path(tmp) / "smoke.log")
         if code:
@@ -136,8 +140,10 @@ def run(args):
 
 
 def attach(sub):
+    from . import supervisor
     actions = sub.add_parser("release", help="Manage local checked release bundles").add_subparsers(
         dest="operation", required=True)
+    supervisor.attach(actions)
     for name in ("promote", "rollback", "status"):
         parser = actions.add_parser(name)
         parser.add_argument("--store", required=True, help="Dedicated release directory for this app")

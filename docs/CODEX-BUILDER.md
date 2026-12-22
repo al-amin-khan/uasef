@@ -67,6 +67,10 @@ When Codex exits early with a log, the summary retains its process exit code
 and command counts. A reported usage limit appears as `failure_kind: usage_limit`
 without copying the provider's message. Review partial work before retrying.
 
+When an interrupted run qualifies for recovery, its private `handoff.md`
+lists the base, changed paths and original prompt. This lets the current
+Codex session continue without an automatic provider retry. A reported
+usage limit is also recorded in `result.json`. Keep the handoff private.
 If a failed run printed a checkpoint, inspect its diff first. Supply its private
 `result.json` and repeat the original feature and scope to start a fresh session.
 Preview first, then add `--execute` to continue. There is no background retry.
@@ -168,6 +172,44 @@ preserves the prior selection. Rollback rechecks and smoke-tests the prior
 archive before switching. Status verifies both stored checksums. Protect
 the directory and retain an external backup. This selects local artifacts
 only. Deployment, process restarts and database restores are separate steps.
+
+### Supervise a local release
+
+For a trusted loopback service with a foreground launcher, start the checked
+ZIP in a fresh temporary directory. Check liveness from a second terminal.
+
+```sh
+uasef release serve --store ../candidates --port 4381 --duration 60 --fallback --launch python /absolute/path/launch.py
+uasef release health --store ../candidates
+```
+
+The launcher installs runtime dependencies and starts the service using
+`HOST` (127.0.0.1) and `PORT`. Return HTTP 200, a JSON body up to 4096 bytes
+with `{"ok":true}`, and the value of `UASEF_INSTANCE` in the
+`X-UASEF-Instance` response header on GET /health. The per-launch identifier
+distinguishes processes sharing a port over time. It is public and grants no access.
+Child output is temporary, capped at 1 MiB per launch. Keep launchers quiet.
+
+The default startup deadline is 120 seconds. After readiness the default
+probe interval is five seconds with three consecutive misses tolerated
+before stopping the process tree. Adjust with `--startup`, `--interval`
+and `--failures`. A positive duration runs through the first passing probe
+at or after that many seconds of service. Omit it for continuous supervision.
+Use Ctrl+C to stop. A single supervisor owns the store until exit.
+
+With `--fallback`, a crash, startup timeout or unhealthy service triggers
+one attempt with the previous checked ZIP. Each launch has its own directory.
+The selected ZIP stays unchanged. Inspect the JSON events for the active slot
+and failure reason. A successful bounded fallback exits zero with
+`slot=previous`. A failed service exits one. Health checks require the
+ownership lock and a matching live response, even after an abrupt shutdown.
+The latest record is kept in `health.json`. No request bodies are recorded.
+
+Files inside the extraction are disposable. Keep persistent storage separate.
+Only enable fallback for disposable data or schemas verified to work with both
+versions. The launcher receives `UASEF_FALLBACK=1` when enabled. It can reject
+unsafe configurations. The supervisor never restores databases or exposes a
+public endpoint. Use a service manager for host restarts.
 
 ## Run tasks through Codex CLI
 

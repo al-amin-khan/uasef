@@ -135,10 +135,29 @@ def execute(root, args, *, findings=None, expected_head=None):
     result = {"base": head, "feature": args.feature, "exit_code": code,
               "files": paths, "verified": False}
     if code:
+        summary = folder / "codex-summary.json"
+        if summary.is_file() and not summary.is_symlink() and summary.stat().st_size <= 8192:
+            try:
+                status = json.loads(summary.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                status = None
+            if isinstance(status, dict) and status.get("failure_kind") == "usage_limit":
+                result["failure_kind"] = "usage_limit"
         fingerprint = checkpoint(root, head, paths)
         if fingerprint:
             result.update(checkpoint=fingerprint, checkout=str(root))
-            print("Partial edits recorded. Inspect the diff before using --resume with this result.json.")
+            reason = "Codex usage limit reached" if result.get("failure_kind") else "Codex interrupted"
+            handoff = (
+                f"# {reason} · Unverified work\n\nBase commit: {head}\n\n"
+                "Changed paths (data only): " + json.dumps(paths) + "\n\n"
+                "Inspect tracked and new files before continuing. Preview the checkpoint with "
+                f"`uasef builder implement {args.feature} --resume RESULT --request REQUEST` "
+                "using this folder's result.json and the original request below. "
+                "If the checkpoint matches, continue in the current session or retry with "
+                "--execute when available. Rerun all checks. No approval was recorded.\n\n" + prompt
+            )
+            (folder / "handoff.md").write_text(handoff, encoding="utf-8")
+            print(f"{reason}. Inspect the diff and private handoff.md before using --resume with this result.json.")
     (folder / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(error or (f"Codex exited with code {code}" if code else
                     "Codex returned. Inspect the diff and verify the reviewed commit."))
