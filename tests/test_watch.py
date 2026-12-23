@@ -33,6 +33,11 @@ class Handler(BaseHTTPRequestHandler):
 
 class DeploymentWatch(unittest.TestCase):
     def setUp(self):
+        # Restoring all of os.environ drops inherited empty Git settings on Windows.
+        env = patch("uasef.notifications.os")
+        self.addCleanup(env.stop)
+        self.env = {}
+        env.start().environ = self.env
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.store = Path(tmp.name)
@@ -111,7 +116,7 @@ class DeploymentWatch(unittest.TestCase):
 
     def test_notifications_only_on_confirmed_outage_and_recovery(self):
         responses = ["healthy", "http_error", "healthy", "unready", "unready", "unready", "healthy"]
-        with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=self.origin + "/alert?key=private"), \
+        with patch.dict(self.env, UASEF_WATCH_WEBHOOK=self.origin + "/alert?key=private"), \
                 patch.object(watch, "check", side_effect=responses):
             output = self.command("--notify", "--origin", self.origin, "--commit", "a" * 40,
                                   "--samples", "7", "--interval", "1", "--failures", "2", code=1)
@@ -129,12 +134,12 @@ class DeploymentWatch(unittest.TestCase):
         args = ("--origin", self.origin, "--notify", "--failures", "1")
         self.server.code = 503
         self.server.response = 307
-        with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=self.origin + "/notify"):
+        with patch.dict(self.env, UASEF_WATCH_WEBHOOK=self.origin + "/notify"):
             self.command(*args, code=1)
             self.assertEqual(len(self.server.posts), 1)
             self.assertEqual(self.server.paths, ["/health"])
             self.command("--origin", self.origin, code=2)
-            with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=self.origin + "/different"):
+            with patch.dict(self.env, UASEF_WATCH_WEBHOOK=self.origin + "/different"):
                 self.command(*args, code=2)
             self.command(*args, code=1)
             self.server.code = 200
@@ -150,17 +155,17 @@ class DeploymentWatch(unittest.TestCase):
     def test_notification_target_is_opt_in_and_private(self):
         for value in ("", "https://user:secret@host", "http://example.org/key", "https://host/#secret",
                       "https://host:secret", "https://host/secret\nheader", "https://[secret"):
-            with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=value):
+            with patch.dict(self.env, UASEF_WATCH_WEBHOOK=value):
                 output = self.command("--origin", self.origin, "--notify", code=2)
                 self.assertNotIn("secret", output)
         self.assertEqual(self.server.paths, [])
-        with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=self.origin + "/alerts"):
+        with patch.dict(self.env, UASEF_WATCH_WEBHOOK=self.origin + "/alerts"):
             self.server.code = 503
             self.command("--origin", self.origin, "--failures", "1", code=1)
         self.assertFalse(self.server.posts)
 
     def test_bounded_backlog_and_invalid_saved_event(self):
-        with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=self.origin + "/alerts"):
+        with patch.dict(self.env, UASEF_WATCH_WEBHOOK=self.origin + "/alerts"):
             record = notifications.resume({}, notifications.destination())
             for i in range(1000):
                 status = "healthy" if i % 2 else "down"
