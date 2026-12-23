@@ -127,6 +127,17 @@ with `repair_pending` on a successful repair. Inspect and commit it before
 reviewing again. Failed checks, provider errors and stale reports never
 trigger automatic repair. There is no retry loop or automatic commit.
 
+After committing fixes, pass the earlier private result to a fresh review.
+Keep the same feature and original baseline. The earlier commit must be an
+ancestor of the new work with a real change since that review. The reviewer
+receives the previous findings as untrusted observations. Only the new
+verification and review count for the new commit. Use `--jobs` for checks
+that can run independently, with one worker by default and at most eight.
+
+```sh
+uasef builder review NOTES --base "$BASE" --request "Let reviewers reply to an open note" --follow-up "$PRIOR_RESULT" --jobs 3 --execute
+```
+
 ## Package a checked commit
 
 ```sh
@@ -210,6 +221,39 @@ Only enable fallback for disposable data or schemas verified to work with both
 versions. The launcher receives `UASEF_FALLBACK=1` when enabled. It can reject
 unsafe configurations. The supervisor never restores databases or exposes a
 public endpoint. Use a service manager for host restarts.
+
+### Check an already deployed release
+
+Use a private directory for each target and commit. The watcher only sends
+GET /health to the specified origin. It accepts HTTPS or plain HTTP on
+127.0.0.1. It does not send credentials, follow redirects or store bodies.
+Use only trusted service origins. The response must contain JSON with
+`ok` set to true in at most 4096 bytes. An optional full `--commit` must
+match the X-UASEF-Commit response header. This detects an unintended version.
+The header is self-reported by the service.
+
+```sh
+uasef release watch --store ../health --origin http://127.0.0.1:4380 --commit "$HEAD_SHA" --samples 3 --interval 2
+uasef release watch --store ../health --origin http://127.0.0.1:4380 --commit "$HEAD_SHA" --samples 0
+```
+
+The first command runs a deployment check. Any failed sample exits the
+bounded run with code 1, even after recovery. The default is one sample.
+The second monitors continuously until interrupted or stopped from another
+terminal. The default interval is 30 seconds. One miss marks the service
+degraded. Three consecutive misses open one incident by default. Set
+`--failures` to change the threshold. Each transition emits one JSON line.
+Forward that stream to an existing incident system if alerts are needed.
+
+```sh
+uasef release observations --store ../health
+uasef release stop-watch --store ../health
+```
+
+Observations exit zero only for a fresh, healthy, running watcher.
+`watch.json` stores check counts, latency, failure category and the last 100
+transitions. A new run preserves the previous record in `watch.previous.json`.
+Stopping targets the running watcher only. It leaves the application running.
 
 ## Run tasks through Codex CLI
 

@@ -85,6 +85,29 @@ class AssignmentRun(unittest.TestCase):
         self.assertFalse(result["approved"])
         self.assertEqual(verification.revision(self.root), self.head)
 
+    def test_follow_up_requires_matching_findings_and_new_committed_changes(self):
+        self.candidate()
+        self.report("app.txt:1 Missing feedback link")
+        self.assertEqual(self.review("--execute"), 1)
+        prior = self.log / "result.json"
+        record = json.loads(prior.read_text())
+        self.assertEqual(self.review("--follow-up", str(prior)), 2)
+        (self.root / "app.txt").write_text("added link")
+        self.git("add", "app.txt")
+        self.git("-c", "user.email=test@example.invalid", "-c", "user.name=Test", "commit", "-qm", "fix")
+        self.head = verification.revision(self.root)
+        for key, value in (("base", self.head), ("status", "stale"), ("feature", "OTHER")):
+            prior.write_text(json.dumps(dict(record, **{key: value})))
+            self.assertEqual(self.review("--follow-up", str(prior)), 2)
+        self.assertEqual(self.runner.call_count, 1)
+        prior.write_text(json.dumps(record))
+        self.report()
+        with patch.object(verification, "execute_suite", wraps=verification.execute_suite) as checks:
+            self.assertEqual(self.review("--jobs", "2", "--follow-up", str(prior), "--execute"), 0)
+            self.assertEqual(checks.call_args.kwargs["jobs"], 2)
+        self.assertIn("Missing feedback link", (self.log / "prompt.md").read_text(encoding="utf-8"))
+        self.assertFalse(json.loads(prior.read_text())["approved"])
+
     def test_findings_invalid_output_and_provider_failure_stop_review(self):
         self.candidate()
         self.report("app.txt:1 Incorrect version")
