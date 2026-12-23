@@ -27,14 +27,12 @@ def asset(url, route, expected):
         client.close()
 
 
-def verify(args, state):
-    url = watch.endpoint(args.origin)
+def prepare(args, url):
+    """Snapshot trusted assets once. A running watcher never reloads mutable inputs."""
     if url.scheme != "https":
         raise ValueError("Deployment verification requires HTTPS")
-    state["origin"] = args.origin
-    target = notifications.destination()[0] if args.test_notification else None
-    if target and target.scheme != "https":
-        raise ValueError("The test receiver must use HTTPS")
+    if not (args.bundle and args.report and args.asset):
+        raise ValueError("Supply --bundle, --report and at least one --asset together")
     report = json.loads(Path(args.report).read_text(encoding="utf-8-sig"))
     entry = release.metadata(report)
     supervision = report.get("supervision")
@@ -45,24 +43,46 @@ def verify(args, state):
             or any(name not in entry["files"] or not name.startswith("public/") for name in args.asset)):
         raise ValueError("Select 1 to 16 distinct public files from the release")
 
-    commit = entry["commit"]
-    state.update(commit=commit, bundle_sha256=entry["sha256"])
+    assets = []
     with tempfile.TemporaryDirectory(prefix="uasef-deployment-") as tmp:
         root = Path(tmp) / "app"
         release.extract(release.checked_bytes(Path(args.bundle), entry), entry, root)
-        for name in [None, *args.asset, None]:
-            start = time.monotonic()
-            if name is None:
-                row = {"path": "/health", "result": watch.check(url, commit)}
-            else:
-                route = "/" if name == "public/index.html" else name[len("public"):]
-                expected = (root / name).read_bytes()
-                row = {"path": route, "sha256": hashlib.sha256(expected).hexdigest(),
-                       "result": asset(url, route, expected)}
-            row["latency_ms"] = round((time.monotonic() - start) * 1000)
-            state["checks"].append(row)
-            if row["result"] not in ("healthy", "matched"):
-                return row["result"]
+        for name in args.asset:
+            route = "/" if name == "public/index.html" else name[len("public"):]
+            if len(route) > 512:
+                raise ValueError("Asset path too long")
+            expected = (root / name).read_bytes()
+            assets.append((route, expected, hashlib.sha256(expected).hexdigest()))
+    return entry, assets
+
+
+def probe(url, commit, assets, checks):
+    for item in [None, *assets, None]:
+        start = time.monotonic()
+        if item is None:
+            row = {"path": "/health", "result": watch.check(url, commit)}
+        else:
+            route, expected, digest = item
+            row = {"path": route, "sha256": digest, "result": asset(url, route, expected)}
+        row["latency_ms"] = round((time.monotonic() - start) * 1000)
+        checks.append(row)
+        if row["result"] not in ("healthy", "matched"):
+            return row["result"]
+    return "healthy"
+
+
+def verify(args, state):
+    url = watch.endpoint(args.origin)
+    state["origin"] = args.origin
+    target = notifications.destination()[0] if args.test_notification else None
+    if target and target.scheme != "https":
+        raise ValueError("The test receiver must use HTTPS")
+    entry, assets = prepare(args, url)
+    commit = entry["commit"]
+    state.update(commit=commit, bundle_sha256=entry["sha256"])
+    reason = probe(url, commit, assets, state["checks"])
+    if reason != "healthy":
+        return reason
     if target:
         event = {"id": state["run"], "status": "test", "reason": "deployment_verification",
                  "at": memory.stamp()}

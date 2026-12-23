@@ -315,6 +315,34 @@ dedicated store. Each run replaces the previous record. The record includes
 the origin, release and bundle identities, expected file hashes, per-request
 results and timings. This point-in-time check complements continuous monitoring.
 
+### Monitor deployed files after rollout
+
+To detect stale files even while the API is healthy, start a watcher with
+the same release inputs. Run it on a separate host with access to the HTTPS
+origin. Choose an interval that accounts for bandwidth and request volume.
+
+```sh
+uasef release watch --origin "$SERVICE_ORIGIN" --store ../asset-watch \
+  --bundle ../runtime.zip --report ../receipt.json \
+  --asset public/index.html --asset public/app.js --asset public/style.css \
+  --interval 60 --failures 2 --samples 0
+```
+
+The watcher takes an in-memory snapshot of the selected files at startup.
+It uses the report's commit and rejects a conflicting `--commit`. Every
+sample checks health, downloads each selected file and checks health again.
+The first failed request ends the sample. A mismatch counts toward the
+same incident threshold as an outage. Add `--notify` to deliver incidents
+and recoveries to the configured receiver. Only a fully passing sample
+can close an incident. Bounded runs fail if any sample failed.
+
+Use `uasef release observations --store ../asset-watch` to check the live
+watcher. Inspect `release` for the bundle digest and paths, and `probes`
+for the latest per-request results. Restart with the same inputs to
+resume queued alerts. Use a new directory when changing the origin,
+release or ordered file list. A health-only watcher cannot take over a
+file watcher's history.
+
 ## Run tasks through Codex CLI
 
 For a new Git project, install the explicit runner preset. If copying the example

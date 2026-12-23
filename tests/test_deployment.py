@@ -113,3 +113,64 @@ class DeploymentTests(unittest.TestCase):
             self.origin = origin
             self.invoke(code=2)
         self.health.assert_not_called()
+
+    def monitor(self, *args, code=0, files=True):
+        self.report.write_text(json.dumps(self.receipt))
+        command = ["release", "watch", "--origin", self.origin, "--store", str(self.root)]
+        if files:
+            command.extend(["--bundle", str(self.bundle), "--report", str(self.report),
+                            "--asset", "public/index.html"])
+        output = io.StringIO()
+        with redirect_stderr(output), redirect_stdout(output):
+            result = cli.main([*command, *args])
+        self.assertEqual(result, code, output.getvalue())
+        self.assertNotIn("secret-token", output.getvalue())
+
+    def test_continuous_drift_detection_and_recovery(self):
+        self.reply.read.side_effect = [b"old", b"old", b"app"]
+        self.monitor("--samples", "3", "--interval", "1", "--failures", "2", "--notify", code=1)
+        raw = (self.root / "watch.json").read_text()
+        self.assertNotIn("secret-token", raw)
+        state = json.loads(raw)
+        self.assertEqual(state["commit"], "a" * 40)
+        self.assertEqual(state["release"]["sha256"], self.receipt["bundle"]["sha256"])
+        self.assertEqual([p["result"] for p in state["probes"]], ["healthy", "matched", "healthy"])
+        self.assertEqual([event["status"] for event in state["events"]], ["degraded", "down", "healthy"])
+        self.assertEqual(state["failed_checks"], 2)
+        self.assertEqual([(c.args[1]["status"], c.args[1]["reason"]) for c in self.send.call_args_list],
+                         [("down", "asset_mismatch"), ("healthy", "healthy")])
+
+    def test_resume_cannot_weaken_asset_checks(self):
+        self.reply.read.return_value = b"old"
+        self.monitor("--failures", "1", "--notify", code=1)
+        path = self.root / "watch.json"
+        failed = path.read_bytes()
+        self.assertEqual(json.loads(failed)["probes"][-1]["result"], "asset_mismatch")
+        self.monitor("--commit", "a" * 40, "--notify", files=False, code=2)
+        self.monitor("--asset", "public/assets/app.js", "--notify", code=2)
+        self.assertEqual(path.read_bytes(), failed)
+        self.reply.read.return_value = b"app"
+        self.monitor("--notify")
+        self.assertEqual(self.send.call_args.args[1]["status"], "healthy")
+
+    def test_asset_watch_rejects_mismatched_or_partial_inputs_before_network(self):
+        self.monitor("--commit", "b" * 40, code=2)
+        for flag in ("--asset", "--report", "--bundle"):
+            self.monitor(flag, "value", files=False, code=2)
+        self.origin = "http://127.0.0.1"
+        self.monitor(code=2)
+        self.health.assert_not_called()
+        self.assertFalse((self.root / "watch.json").exists())
+
+    def test_watch_keeps_snapshot_and_rechecks_revision_after_assets(self):
+        def remove_inputs(size):
+            self.report.unlink(missing_ok=True)
+            self.bundle.unlink(missing_ok=True)
+            return b"app"
+
+        self.reply.read.side_effect = remove_inputs
+        self.health.side_effect = ["healthy", "healthy", "healthy", "wrong_release"]
+        self.monitor("--interval", "1", "--samples", "2", code=1)
+        state = json.loads((self.root / "watch.json").read_text())
+        self.assertEqual(state["checks"], 2)
+        self.assertEqual(state["reason"], "wrong_release")
