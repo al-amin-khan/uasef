@@ -224,7 +224,7 @@ public endpoint. Use a service manager for host restarts.
 
 ### Check an already deployed release
 
-Use a private directory for each target and commit. The watcher only sends
+Use a private directory for each target and commit. The health probe sends
 GET /health to the specified origin. It accepts HTTPS or plain HTTP on
 127.0.0.1. It does not send credentials, follow redirects or store bodies.
 Use only trusted service origins. The response must contain JSON with
@@ -254,6 +254,36 @@ Observations exit zero only for a fresh, healthy, running watcher.
 `watch.json` stores check counts, latency, failure category and the last 100
 transitions. A new run preserves the previous record in `watch.previous.json`.
 Stopping targets the running watcher only. It leaves the application running.
+
+### Notify an incident receiver
+
+Configure `UASEF_WATCH_WEBHOOK` in the watcher's protected environment with
+an approved HTTPS endpoint. Plain HTTP is limited to 127.0.0.1 for tests.
+Use a receiver dedicated to this service. The endpoint can contain a private
+path or query. Keep it out of command lines, source files and issue reports.
+The watcher ignores this variable until you add `--notify`.
+
+```sh
+uasef release watch --store ../health --origin "$SERVICE_ORIGIN" --commit "$HEAD_SHA" --samples 0 --interval 30 --failures 3 --notify
+```
+
+After three consecutive failed checks this example sends a JSON POST with
+`status` set to `down`. The first subsequent success sends `healthy`.
+Initial success and short failures remain local. The receiver also gets
+`origin`, `commit`, `reason`, UTC `at` and an event `id`. Authorize this
+disclosure before enabling delivery. Health response bodies stay private.
+Return a 2xx response and deduplicate retries by the `Idempotency-Key`
+header, which matches the event ID. Redirects are never followed.
+
+One queued message is attempted per check, oldest first. The watcher saves
+the event before sending it. Restart with the same store, origin, revision
+and destination to resume an open incident or pending delivery. A destination
+fingerprint binds that queue to its original receiver. The 64 most recent
+pending alerts survive a prolonged outage. Overflow increments `dropped`.
+Inspect `notifications` in the observations for failed attempts, pending
+events and lost messages. Pending or dropped messages also cause a nonzero
+exit from observations and bounded runs. A watcher cannot report its own
+host going offline. Run it on a separate host for production monitoring.
 
 ## Run tasks through Codex CLI
 

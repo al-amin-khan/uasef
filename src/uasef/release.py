@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import stat
 import tempfile
+import time
 import zipfile
 
 from . import managed_process, memory, release_bundle, worker_lock
@@ -87,7 +88,16 @@ def atomic_write(path, content):
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temp, path)
+        # A concurrent reader can briefly block replacement on Windows.
+        # Keep the previous file intact and bound the wait to 310 ms.
+        for attempt in range(6):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32) or attempt == 5:
+                    raise
+                time.sleep(0.01 * 2 ** attempt)
     finally:
         temp.unlink(missing_ok=True)
 

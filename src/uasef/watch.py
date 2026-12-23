@@ -7,7 +7,7 @@ import secrets
 import time
 from urllib.parse import urlsplit
 
-from . import memory, release, worker_lock
+from . import memory, notifications, release, worker_lock
 
 
 def endpoint(origin):
@@ -56,6 +56,8 @@ def read(store):
             or type(state.get("last_check")) not in (int, float)
             or not isinstance(state.get("run"), str)):
         raise ValueError("Invalid watch record")
+    if "notifications" in state:
+        notifications.validate(state["notifications"])
     return state
 
 
@@ -71,7 +73,8 @@ def inspect(args):
     state["active"] = active
     state["fresh"] = 0 <= time.time() - state["last_check"] <= state["interval"] + 5
     print(json.dumps(state, indent=2))
-    return 0 if active and state["fresh"] and state["status"] == "healthy" else 1
+    return 0 if (active and state["fresh"] and state["status"] == "healthy"
+                 and not notifications.outstanding(state)) else 1
 
 
 def observe(state, reason, elapsed):
@@ -98,6 +101,7 @@ def observe(state, reason, elapsed):
 
 def run(args):
     url = endpoint(args.origin)
+    target = notifications.destination() if args.notify else None
     if args.commit is not None and not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", args.commit):
         raise ValueError("Expected a full lowercase Git commit")
     if not (1 <= args.interval <= 3600 and 1 <= args.failures <= 100 and 0 <= args.samples <= 86400):
@@ -115,10 +119,15 @@ def run(args):
     with worker_lock.own(store, "watch"):
         if path.is_symlink() or stop.is_symlink():
             raise ValueError("Unexpected watch link")
+        previous = {}
         if path.exists():
             previous = read(store)
             if previous.get("origin") != args.origin or previous.get("commit") != args.commit:
                 raise ValueError("Use a separate watch directory for each origin and release")
+        record = notifications.resume(previous, target)
+        if record:
+            state["notifications"] = record
+        if previous:
             release.atomic_write(store / "watch.previous.json", path.read_bytes())
         save()
         try:
@@ -126,7 +135,12 @@ def run(args):
                 start = time.monotonic()
                 reason = check(url, args.commit)
                 event = observe(state, reason, round((time.monotonic() - start) * 1000))
+                if record:
+                    notifications.enqueue(record, event)
                 save()
+                if record and record["pending"]:
+                    notifications.deliver(target[0], state)
+                    save()
                 if event:
                     print(json.dumps(event), flush=True)
                 if args.samples and state["checks"] >= args.samples:
@@ -142,7 +156,7 @@ def run(args):
             state["finished_at"] = memory.stamp()
             save()
     # A release gate must not turn green just because the final probe recovered.
-    return 1 if state["failed_checks"] else 0
+    return 1 if state["failed_checks"] or notifications.outstanding(state) else 0
 
 
 def attach(actions):
@@ -153,6 +167,8 @@ def attach(actions):
     parser.add_argument("--interval", type=int, default=30)
     parser.add_argument("--failures", type=int, default=3)
     parser.add_argument("--samples", type=int, default=1, help="Use 0 for continuous monitoring")
+    parser.add_argument("--notify", action="store_true",
+                        help="POST incidents and recoveries to UASEF_WATCH_WEBHOOK")
     parser.set_defaults(func=run)
     for name in ("observations", "stop-watch"):
         parser = actions.add_parser(name)
