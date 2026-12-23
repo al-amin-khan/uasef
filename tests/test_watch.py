@@ -2,13 +2,14 @@ import contextlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
 import unittest
 from unittest.mock import patch
 
-from uasef import cli, watch, worker_lock
+from uasef import cli, notifications, release, watch, worker_lock
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -22,6 +23,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(self.server.body)
 
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.posts.append((self.path, self.headers["Idempotency-Key"], body))
+        self.send_response(self.server.response)
+        self.send_header("Location", "/should-not-follow")
+        self.end_headers()
+
 
 class DeploymentWatch(unittest.TestCase):
     def setUp(self):
@@ -31,6 +39,8 @@ class DeploymentWatch(unittest.TestCase):
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.addCleanup(self.server.server_close)
         self.server.paths = []
+        self.server.posts = []
+        self.server.response = 204
         self.server.code = 200
         self.server.body = b'{"ok":true, "detail":"private body"}'
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -98,3 +108,92 @@ class DeploymentWatch(unittest.TestCase):
             self.command("--origin", self.origin, "--samples", "0", code=130)
         self.command("--origin", self.origin, "--samples", "2", "--interval", "1")
         self.assertEqual(watch.read(self.store)["checks"], 2)
+
+    def test_notifications_only_on_confirmed_outage_and_recovery(self):
+        responses = ["healthy", "http_error", "healthy", "unready", "unready", "unready", "healthy"]
+        with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=self.origin + "/alert?key=private"), \
+                patch.object(watch, "check", side_effect=responses):
+            output = self.command("--notify", "--origin", self.origin, "--commit", "a" * 40,
+                                  "--samples", "7", "--interval", "1", "--failures", "2", code=1)
+        self.assertEqual([body["status"] for _, _, body in self.server.posts], ["down", "healthy"])
+        for path, key, body in self.server.posts:
+            self.assertEqual(path, "/alert?key=private")
+            self.assertEqual(key, body["id"])
+            self.assertEqual(body["origin"], self.origin)
+            self.assertEqual(body["commit"], "a" * 40)
+            self.assertNotIn("private", json.dumps(body))
+        self.assertNotIn("private", output + (self.store / "watch.json").read_text())
+        self.assertEqual(watch.read(self.store)["notifications"]["sent"], 2)
+
+    def test_delivery_survives_restart_and_does_not_follow_redirects(self):
+        args = ("--origin", self.origin, "--notify", "--failures", "1")
+        self.server.code = 503
+        self.server.response = 307
+        with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=self.origin + "/notify"):
+            self.command(*args, code=1)
+            self.assertEqual(len(self.server.posts), 1)
+            self.assertEqual(self.server.paths, ["/health"])
+            self.command("--origin", self.origin, code=2)
+            with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=self.origin + "/different"):
+                self.command(*args, code=2)
+            self.command(*args, code=1)
+            self.server.code = 200
+            self.command(*args, code=1)
+            self.server.response = 204
+            self.command(*args, "--interval", "1", "--samples", "2")
+        posts = self.server.posts
+        self.assertEqual([body["status"] for _, _, body in posts], ["down"] * 4 + ["healthy"])
+        self.assertEqual(len(set(key for _, key, _ in posts[:4])), 1)
+        self.assertNotEqual(posts[0][1], posts[-1][1])
+        self.assertFalse(watch.read(self.store)["notifications"]["pending"])
+
+    def test_notification_target_is_opt_in_and_private(self):
+        for value in ("", "https://user:secret@host", "http://example.org/key", "https://host/#secret",
+                      "https://host:secret", "https://host/secret\nheader", "https://[secret"):
+            with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=value):
+                output = self.command("--origin", self.origin, "--notify", code=2)
+                self.assertNotIn("secret", output)
+        self.assertEqual(self.server.paths, [])
+        with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=self.origin + "/alerts"):
+            self.server.code = 503
+            self.command("--origin", self.origin, "--failures", "1", code=1)
+        self.assertFalse(self.server.posts)
+
+    def test_bounded_backlog_and_invalid_saved_event(self):
+        with patch.dict(os.environ, UASEF_WATCH_WEBHOOK=self.origin + "/alerts"):
+            record = notifications.resume({}, notifications.destination())
+            for i in range(1000):
+                status = "healthy" if i % 2 else "down"
+                notifications.enqueue(record, {"status": status, "reason": "healthy" if i % 2 else "unready",
+                                                "at": "2026-01-01T00:00:00+00:00"})
+            self.assertEqual(len(record["pending"]), 64)
+            self.assertEqual(record["dropped"], 936)
+            self.assertTrue(notifications.outstanding({"notifications": record}))
+            self.command("--origin", self.origin, "--notify")
+            state = watch.read(self.store)
+            record["pending"][0]["extra"] = "private value"
+            state["notifications"] = record
+            (self.store / "watch.json").write_text(json.dumps(state))
+            self.command("--origin", self.origin, "--notify", code=2)
+            self.assertFalse(self.server.posts)
+
+    def test_atomic_write_retries_windows_reader_but_preserves_previous_on_failure(self):
+        path = self.store / "watch.json"
+        path.write_bytes(b"old")
+        replace = os.replace
+        blocked = PermissionError("sharing violation")
+        blocked.winerror = 5
+        def retry(src, dst):
+            self.assertEqual(path.read_bytes(), b"old")
+            if mocked.call_count == 1:
+                raise blocked
+            replace(src, dst)
+        with patch.object(os, "replace", side_effect=retry) as mocked:
+            release.atomic_write(path, b"new")
+        self.assertEqual(path.read_bytes(), b"new")
+        with patch.object(os, "replace", side_effect=blocked) as mocked:
+            with self.assertRaises(PermissionError):
+                release.atomic_write(path, b"failed")
+            self.assertEqual(mocked.call_count, 6)
+        self.assertEqual(path.read_bytes(), b"new")
+        self.assertEqual(list(self.store.iterdir()), [path])
