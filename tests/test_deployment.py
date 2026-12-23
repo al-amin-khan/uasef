@@ -2,7 +2,6 @@ from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -39,9 +38,8 @@ class DeploymentTests(unittest.TestCase):
         self.reply.getheader.return_value = None
         self.reply.read.return_value = b"app"
         self.send = self.enter_patch("uasef.notifications.send", return_value=True)
-        env = patch.dict(os.environ, UASEF_WATCH_WEBHOOK="https://example.test/secret-token")
-        env.start()
-        self.addCleanup(env.stop)
+        self.env = {"UASEF_WATCH_WEBHOOK": "https://example.test/secret-token"}
+        self.enter_patch("uasef.notifications.os").environ = self.env
 
     def enter_patch(self, name, **kwargs):
         helper = patch(name, **kwargs)
@@ -109,7 +107,7 @@ class DeploymentTests(unittest.TestCase):
         self.health.assert_not_called()
 
     def test_https_only(self):
-        with patch.dict(os.environ, UASEF_WATCH_WEBHOOK="http://127.0.0.1/secret-token"):
+        with patch.dict(self.env, UASEF_WATCH_WEBHOOK="http://127.0.0.1/secret-token"):
             self.invoke("--test-notification", code=2)
         for origin in ("http://127.0.0.1", "https://example.org/secret-token"):
             self.origin = origin
