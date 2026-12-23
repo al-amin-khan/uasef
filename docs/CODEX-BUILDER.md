@@ -285,6 +285,36 @@ events and lost messages. Pending or dropped messages also cause a nonzero
 exit from observations and bounded runs. A watcher cannot report its own
 host going offline. Run it on a separate host for production monitoring.
 
+## Check what a deployment actually serves
+
+After a rollout, use the trusted runtime ZIP and matching verification report
+from that release. Keep them together and verify their provenance separately.
+The report must show passing clean installation and supervision checks.
+
+```sh
+uasef release verify-deployment --origin "$SERVICE_ORIGIN" --store ../deployment \
+  --bundle ../runtime.zip --report ../receipt.json \
+  --asset public/index.html --asset public/app.js --asset public/style.css
+```
+
+Use a bare HTTPS origin. Select 1 to 16 distinct files. The command compares
+`public/index.html` with `/` and other public files with their paths minus
+`public`. It requests identity encoding and expects exact file bytes, so
+select static files the server leaves unchanged. Redirects fail. Before and
+after fetching the assets, the command requires a healthy `/health` response
+with the report's exact commit in `X-UASEF-Commit`.
+
+Add `--test-notification` only with an authorized HTTPS receiver configured
+in `UASEF_WATCH_WEBHOOK`. After all checks pass it sends one event with
+`status=test`, `reason=deployment_verification` and the run ID as its
+idempotency key. A 2xx response confirms receiver acceptance. Verify any
+downstream routing separately. No incidents are opened or retried.
+
+Require exit code zero and retain the matching `deployment.json` from the
+dedicated store. Each run replaces the previous record. The record includes
+the origin, release and bundle identities, expected file hashes, per-request
+results and timings. This point-in-time check complements continuous monitoring.
+
 ## Run tasks through Codex CLI
 
 For a new Git project, install the explicit runner preset. If copying the example

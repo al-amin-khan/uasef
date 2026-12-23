@@ -75,7 +75,15 @@ def deliver(url, state):
     if not record["pending"]:
         return
     event = record["pending"][0]
-    payload = dict(event, origin=state["origin"], commit=state["commit"])
+    if send(url, event, state["origin"], state["commit"]):
+        record["sent"] += 1
+        record["pending"].pop(0)
+    else:
+        record["failed_attempts"] += 1
+
+
+def send(url, event, origin, commit):
+    payload = dict(event, origin=origin, commit=commit)
     path = (url.path or "/") + ("?" + url.query if url.query else "")
     client = (HTTPSConnection if url.scheme == "https" else HTTPConnection)(
         url.hostname, url.port, timeout=2)
@@ -87,11 +95,7 @@ def deliver(url, state):
         accepted = False
     finally:
         client.close()
-    if accepted:
-        record["sent"] += 1
-        record["pending"].pop(0)
-    else:
-        record["failed_attempts"] += 1
+    return accepted
 
 
 def outstanding(state):
