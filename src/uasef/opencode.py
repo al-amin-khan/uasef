@@ -49,7 +49,7 @@ def _failure_kind(error):
     return "runner_error"
 
 
-def _inspect_events(log_path, summary_path):
+def _inspect_events(log_path, summary_path=None):
     """Inspect NDJSON for explicit errors; never claim task correctness from events."""
     events = 0
     errors = []
@@ -108,8 +108,34 @@ def _inspect_events(log_path, summary_path):
                "retries": retries, "verified": False}
     if errors:
         summary["failure_kind"] = errors[-1]
-    Path(summary_path).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    elif malformed:
+        summary["failure_kind"] = "malformed_output"
+    elif len(session_ids) > 1:
+        summary["failure_kind"] = "mixed_sessions"
+    elif not events:
+        summary["failure_kind"] = "empty_output"
+    elif not summary["completed"]:
+        summary["failure_kind"] = "incomplete"
+    if summary_path is not None:
+        Path(summary_path).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
+
+
+def diagnose(args):
+    """Read a bounded local event stream without invoking a runner or writing a summary."""
+    path = Path(args.log)
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 10485760:
+            raise ValueError("Expected a regular OpenCode log of at most 10 MiB")
+        summary = _inspect_events(path)
+    except OSError:
+        raise ValueError("Cannot read OpenCode log") from None
+    report = {key: summary[key] for key in ("events", "tools", "failed_tools", "edit_calls",
+                                           "retries", "completed", "verified")}
+    report["sessions"] = len(summary["session_ids"])
+    report["status"] = summary.get("failure_kind", "response_complete")
+    print(json.dumps(report, indent=2))
+    return 0 if summary["completed"] else 1
 
 
 def builder_config(profile):

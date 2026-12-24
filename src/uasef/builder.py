@@ -178,6 +178,10 @@ def attach(sub):
     actions = sub.add_parser("builder", help="Plan, brief and queue a product assignment").add_subparsers(
         dest="action", required=True)
     from . import assignment_run, assignment_review
+    from .opencode import diagnose
+    report = actions.add_parser("diagnose", help="Summarize a saved OpenCode event log offline")
+    report.add_argument("log", help="Private runner.log from an OpenCode run")
+    report.set_defaults(func=diagnose)
     for action, description in (("implement", "Preview or run a standalone feature change"),
                                 ("review", "Run committed checks and a fresh read-only review")):
         change = actions.add_parser(action, help=description)
