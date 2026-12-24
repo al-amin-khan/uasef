@@ -80,6 +80,15 @@ work, use `--resume PATH_TO_RESULT` with the original request in the same
 unchanged checkout. This validates a file checkpoint and starts a fresh session.
 It does not restore provider conversation state.
 
+### Inspect a previous OpenCode run offline
+
+Run `uasef builder diagnose PATH_TO_RUNNER_LOG` on a saved OpenCode
+`runner.log` (up to 10 MiB). The command reads the log locally without
+starting OpenCode, contacting a provider or writing files. It reports counts
+and a status, omitting session identifiers, messages and tool contents.
+Exit 0 means the response stream completed, 1 indicates failed or incomplete
+output and 2 indicates an invalid input. Always verify the actual code separately.
+
 ## Change a feature in an existing app
 
 For a Git app with a committed assignment.json and no UASEF inception database,

@@ -88,6 +88,26 @@ class StandaloneOpenCode(unittest.TestCase):
         summary = json.loads(body)
         self.assertEqual((summary["tools"], summary["failed_tools"], summary["edit_calls"]), (3, 1, 1))
 
+    def test_offline_diagnosis_is_private_and_read_only(self):
+        answer = dict(self.answer, sessionID="private", part={"type": "text", "text": "private"})
+        stop = dict(self.stop, sessionID="private")
+        for events, status in [([], "empty_output"), ([answer], "incomplete"),
+                               ([answer, self.stop], "mixed_sessions"),
+                               ([answer, stop], "response_complete"),
+                               ([{"type": "error", "error": {"status": 429, "message": "private"}}], "usage_limit"),
+                               ([answer, stop, None], "malformed_output")]:
+            body = "".join(json.dumps(event) + "\n" for event in events)
+            self.log.write_text(body)
+            out = io.StringIO()
+            with patch("subprocess.Popen", side_effect=AssertionError), contextlib.redirect_stdout(out):
+                code = cli.main(["builder", "diagnose", str(self.log)])
+            self.assertEqual(code, int(status != "response_complete"))
+            self.assertNotIn("private", out.getvalue())
+            row = json.loads(out.getvalue())
+            self.assertEqual((row["status"], row["verified"]), (status, False))
+            self.assertEqual(self.log.read_text(), body)
+            self.assertFalse((self.home / "opencode-summary.json").exists())
+
 
 MOCK_CLI = '''import json, os, pathlib, sys
 args=sys.argv[1:]
