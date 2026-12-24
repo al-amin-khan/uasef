@@ -68,6 +68,26 @@ class StandaloneOpenCode(unittest.TestCase):
             self.assertEqual(json.loads(body)["failure_kind"], kind)
             self.assertNotIn("secret", body)
 
+    def test_stop_requires_matching_answer_and_complete_stream(self):
+        for events in [[dict(self.answer, sessionID=None), self.stop],
+                       [self.answer, dict(self.stop, sessionID="")],
+                       [self.answer, self.stop, self.stop],
+                       [self.answer, self.stop, {"type": "unexpected"}],
+                       [self.answer, self.stop, None]]:
+            self.assertEqual(self.run_events(events), 1)
+        self.log.write_text(json.dumps(self.answer) + "\n" + json.dumps(self.stop) + '\n{"type":')
+        self.assertFalse(opencode._inspect_events(self.log, self.home / "summary.json")["completed"])
+
+    def test_private_tool_progress_counts_survive_timeout(self):
+        events = [{"type": "tool_use", "sessionID": "one",
+                   "part": {"tool": tool, "state": {"status": status, "output": "private"}}}
+                  for tool, status in [("read", "completed"), ("edit", "error"), ("write", "completed")]]
+        self.assertEqual(self.run_events(events, 124), 124)
+        body = (self.home / "opencode-summary.json").read_text()
+        self.assertNotIn("private", body)
+        summary = json.loads(body)
+        self.assertEqual((summary["tools"], summary["failed_tools"], summary["edit_calls"]), (3, 1, 1))
+
 
 MOCK_CLI = '''import json, os, pathlib, sys
 args=sys.argv[1:]
