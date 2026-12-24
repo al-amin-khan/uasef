@@ -100,17 +100,28 @@ def observe(state, reason, elapsed):
 
 
 def run(args):
+    from . import deployment
+
     url = endpoint(args.origin)
     target = notifications.destination() if args.notify else None
     if args.commit is not None and not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", args.commit):
         raise ValueError("Expected a full lowercase Git commit")
     if not (1 <= args.interval <= 3600 and 1 <= args.failures <= 100 and 0 <= args.samples <= 86400):
         raise ValueError("Invalid interval, failure threshold or sample count")
+    assets = []
+    commit = args.commit
+    if any(value is not None for value in (args.bundle, args.report, args.asset)):
+        entry, assets = deployment.prepare(args, url)
+        if commit and commit != entry["commit"]:
+            raise ValueError("The expected commit differs from the verified release")
+        commit = entry["commit"]
     store = Path(args.store).resolve()
     state = {"schema": 1, "run": secrets.token_hex(16), "origin": args.origin,
-             "commit": args.commit, "started_at": memory.stamp(), "status": "starting",
+             "commit": commit, "started_at": memory.stamp(), "status": "starting",
              "interval": args.interval, "threshold": args.failures, "events": [],
              "checks": 0, "failed_checks": 0, "last_check": 0, "misses": 0, "incidents": 0}
+    if assets:
+        state["release"] = {"sha256": entry["sha256"], "paths": [route for route, _, _ in assets]}
     path, stop = store / "watch.json", store / "watch.stop"
 
     def save():
@@ -122,8 +133,9 @@ def run(args):
         previous = {}
         if path.exists():
             previous = read(store)
-            if previous.get("origin") != args.origin or previous.get("commit") != args.commit:
-                raise ValueError("Use a separate watch directory for each origin and release")
+            if (previous.get("origin") != args.origin or previous.get("commit") != commit
+                    or previous.get("release") != state.get("release")):
+                raise ValueError("Use a separate watch directory for each origin, release and asset list")
         record = notifications.resume(previous, target)
         if record:
             state["notifications"] = record
@@ -133,7 +145,11 @@ def run(args):
         try:
             while True:
                 start = time.monotonic()
-                reason = check(url, args.commit)
+                if assets:
+                    state["probes"] = []
+                    reason = deployment.probe(url, commit, assets, state["probes"])
+                else:
+                    reason = check(url, commit)
                 event = observe(state, reason, round((time.monotonic() - start) * 1000))
                 if record:
                     notifications.enqueue(record, event)
@@ -164,6 +180,9 @@ def attach(actions):
     parser.add_argument("--origin", required=True)
     parser.add_argument("--store", required=True)
     parser.add_argument("--commit", help="Require this Git SHA in X-UASEF-Commit")
+    parser.add_argument("--bundle", help="Verified runtime ZIP for continuous HTTPS asset checks")
+    parser.add_argument("--report", help="Matching release verification receipt")
+    parser.add_argument("--asset", action="append", help="Bundled public file to compare every sample")
     parser.add_argument("--interval", type=int, default=30)
     parser.add_argument("--failures", type=int, default=3)
     parser.add_argument("--samples", type=int, default=1, help="Use 0 for continuous monitoring")
