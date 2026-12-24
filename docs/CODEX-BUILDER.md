@@ -159,6 +159,24 @@ at a time in the same checkout. The default remains sequential. Use separate
 temporary databases and output paths. Commands that depend on each other
 should remain sequential. A changed checkout blocks packaging in either mode.
 
+### Find the failing test without storing its output
+
+Run `uasef verification ci --jobs 3 --diagnostics` to include a short
+`diagnostic` object on failed checks. Builder reviews use this mode during
+their initial checks. A failure still blocks review and packaging. Inspect
+the named check in the report to find the failure category and, where
+available, the test script and line to inspect.
+
+The runner keeps only the last 32 KiB of combined output per check in
+memory. It discards the buffer after classification. Reports contain no
+raw messages, arguments, environment values or absolute paths. A location
+requires a Python or JavaScript stack frame matching a relative script
+argument tracked by the verified commit. A wrapper that invokes a separate
+test file may therefore produce only a category. Categories and locations
+are hints derived from test output. Exit status and repository checks still
+decide whether a run passed. The default CI command keeps its original
+status-only output.
+
 ## Rehearse promotion and rollback
 
 Save the JSON output from `verification ci --bundle` with the corresponding

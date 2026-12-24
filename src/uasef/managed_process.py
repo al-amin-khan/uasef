@@ -1,4 +1,5 @@
 """Bounded local subprocess execution with owned process-tree cleanup."""
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,12 @@ except OSError:
 
 
 def run(argv, cwd, env, timeout, log_path, *, stdin_path=None, stderr_path=None,
-        cancel_check=None, max_output_bytes=1048576):
+        cancel_check=None, max_output_bytes=1048576, output_tail=None):
+    # Verification only needs a short suffix for classification. Never send
+    # this stream to a file or impose the file logger's limit on verbose tests.
+    if output_tail is not None and (log_path is not None or stderr_path is not None
+                                    or not isinstance(output_tail, bytearray) or output_tail):
+        raise ValueError("Tail capture needs an empty bytearray and no log paths")
     started = time.monotonic()
     process = None
     job = None
@@ -37,11 +43,15 @@ def run(argv, cwd, env, timeout, log_path, *, stdin_path=None, stderr_path=None,
     def drain(pipe, target):
         nonlocal remaining
         try:
-            with Path(target).open("wb") as output:
+            with (nullcontext() if output_tail is not None else Path(target).open("wb")) as output:
                 while True:
                     data = pipe.read1(8192)
                     if not data:
                         break
+                    if output_tail is not None:
+                        output_tail.extend(data)
+                        del output_tail[:-32768]
+                        continue
                     with budget_lock:
                         kept = data[:remaining]
                         remaining -= len(kept)

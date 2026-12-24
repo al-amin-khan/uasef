@@ -110,9 +110,12 @@ def execute(root, args, head, prompt, profile):
         print(message)
         return code
 
-    checks = verification.execute_suite(root, jobs=args.jobs)
+    checks = verification.execute_suite(root, jobs=args.jobs, diagnostics=True)
     result["verification"] = checks
     if not checks["passed"] or checks["commit"] != head or not verification.current_revision(root, head):
+        for check in checks["checks"]:
+            if check.get("diagnostic"):
+                print(json.dumps({"check": check["name"], **check["diagnostic"]}))
         return finish("checks_failed", 1, "Checks failed or revision changed. Review skipped.")
     source = folder / "prompt.md"
     source.write_text(prompt + "\nPassed checks: " + json.dumps(checks["checks"]), encoding="utf-8")

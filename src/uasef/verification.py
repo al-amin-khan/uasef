@@ -34,15 +34,19 @@ def folder(project):
     return path
 
 
+def resolve_command(argv):
+    if os.name == "nt" and Path(argv[0]).name == argv[0]:
+        # CreateProcess may search the launching executable's directory before PATH.
+        executable = shutil.which(argv[0], path=os.environ.get("PATH"))
+        if executable:
+            return [executable, *argv[1:]]
+    return argv
+
+
 def run_command(project, argv, timeout):
     # Test output can contain credentials. Receipts retain exit status only.
     try:
-        if os.name == "nt" and Path(argv[0]).name == argv[0]:
-            # CreateProcess may search the launching executable's directory before PATH.
-            executable = shutil.which(argv[0], path=os.environ.get("PATH"))
-            if executable:
-                argv = [executable, *argv[1:]]
-        result = subprocess.run(argv, cwd=project, stdin=subprocess.DEVNULL,
+        result = subprocess.run(resolve_command(argv), cwd=project, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
         return result.returncode
     except subprocess.TimeoutExpired:
@@ -138,7 +142,7 @@ def load_task(project, task_id):
         return orchestrator.task(conn, task_id)
 
 
-def execute_suite(project, jobs=1):
+def execute_suite(project, jobs=1, *, diagnostics=False):
     if not 1 <= jobs <= 8:
         raise ValueError("Verification jobs must be between 1 and 8")
     head = revision(project)
@@ -155,9 +159,20 @@ def execute_suite(project, jobs=1):
         name, check = item
         if not unchanged or (jobs > 1 and not current_revision(project, head)):
             return {"name": name, "status": "NOT_RUN", "reason": "Repository changed"}, False
-        code = run_command(project, check["argv"], check.get("timeout", 300))
+        timeout = check.get("timeout", 300)
+        hint = None
+        if diagnostics:
+            from . import check_diagnostics
+            code, hint = check_diagnostics.run(project, head, resolve_command(check["argv"]), timeout)
+        else:
+            code = run_command(project, check["argv"], timeout)
         clean = current_revision(project, head)
-        return {"name": name, "status": "PASS" if code == 0 and clean else "FAIL", "exit_code": code}, clean
+        row = {"name": name, "status": "PASS" if code == 0 and clean else "FAIL", "exit_code": code}
+        if diagnostics and not clean:
+            row["diagnostic"] = {"kind": "repository_changed"}
+        elif hint:
+            row["diagnostic"] = hint
+        return row, clean
 
     if jobs == 1:
         for item in checks:
@@ -238,7 +253,7 @@ def run(args):
             raise ValueError("--include requires --bundle")
         if args.bundle:
             target = release_bundle.validate(args.project, args.bundle, args.include)
-        report = execute_suite(args.project, jobs=args.jobs)
+        report = execute_suite(args.project, jobs=args.jobs, diagnostics=args.diagnostics)
         if args.bundle and report["passed"]:
             report["bundle"] = release_bundle.build(args.project, target, args.include, report["commit"])
         print(json.dumps({**report, "schema_version": 1, "kind": "application_verification",
@@ -270,6 +285,8 @@ def attach(sub):
         p.add_argument("--project", default=".")
         p.set_defaults(func=run)
         if name == "ci":
+            p.add_argument("--diagnostics", action="store_true",
+                           help="Classify failures and locate committed test frames without saving output")
             p.add_argument("--jobs", type=int, default=1, help="Parallel independent application checks (1-8)")
             p.add_argument("--bundle", help="Write a new release ZIP outside the project on success")
             p.add_argument("--include", action="append", help="Exact tracked file to package, repeat per file")
