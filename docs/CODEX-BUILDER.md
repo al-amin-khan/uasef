@@ -37,6 +37,44 @@ stdio. It exposes only `assignment_plan` and `role_brief` with a `task_id`.
 It has no network listener, arbitrary file reads, dispatch or write tools.
 Hosted clients without local stdio support can use exported briefs instead.
 
+## Select OpenCode
+
+Codex remains the default. For a standalone assignment in a clean Git app,
+select OpenCode explicitly on each command. Choose a provider/model available
+to your local OpenCode installation. Use a CLI with support for `run --standalone`,
+`--file`, JSON events, and inline permissions. The examples below use placeholders.
+
+```sh
+uasef builder implement NOTES --harness opencode --model provider/model --request "Add a reply action"
+uasef builder implement NOTES --harness opencode --model provider/model --request "Add a reply action" --execute
+```
+
+Inspect and commit the changes. Supply the full original commit ID for review.
+
+```sh
+uasef builder review NOTES --harness opencode --model provider/model --base ORIGINAL_SHA --request "Check reply scope and drafts" --execute
+```
+
+The host runs the committed verification checks first. A separate plan session
+receives the committed diff (up to 128 KiB) and read tools. Review denies shell
+and edit tools. Only a final structured answer for the exact commit is accepted.
+With `--repair`, findings can start one build session on the chosen harness.
+Inspect the repair, commit it and review again. No result grants approval.
+
+Use a trusted, disposable checkout without private data. OpenCode permissions
+are tool rules, not filesystem isolation. The build session can edit files and
+run the allowed test scripts and Git inspection commands. The local CLI may
+retain session history and providers may charge for model use. Keep prompts,
+diffs, and runner logs private. Standalone runs leave no prompt or configuration
+file in the checkout. Managed inception projects still use runner profiles.
+
+A provider error, incomplete response, mixed session IDs or missing diff fails
+the run. Check the private result and `opencode-summary.json` before retrying.
+When quota runs out, UASEF stops without switching providers. To resume partial
+work, use `--resume PATH_TO_RESULT` with the original request in the same
+unchanged checkout. This validates a file checkpoint and starts a fresh session.
+It does not restore provider conversation state.
+
 ## Change a feature in an existing app
 
 For a Git app with a committed assignment.json and no UASEF inception database,

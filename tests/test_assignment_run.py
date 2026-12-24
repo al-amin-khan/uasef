@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from uasef import assignment_run, cli, codex_runner, verification, worker_lock
+from uasef import assignment_run, assignment_review, cli, codex_runner, opencode, verification, worker_lock
 
 
 @unittest.skipUnless(shutil.which("git"), "Git required")
@@ -169,6 +169,56 @@ class AssignmentRun(unittest.TestCase):
             self.assertIn("BUILD-ART-" + suffix, self.out.getvalue())
         self.assertEqual(self.invoke("--execute", feature="UNKNOWN"), 2)
         self.runner.assert_not_called()
+
+    def test_opencode_requires_explicit_provider_model_even_in_preview(self):
+        for options in [[], ["--model", "missing-provider"], ["--model", "test/x --auto"]]:
+            self.assertEqual(self.invoke("--harness", "opencode", *options), 2)
+        self.assertEqual(self.invoke("--harness", "opencode", "--model", "test/x:free"), 0)
+        self.runner.assert_not_called()
+
+    @patch.object(opencode, "ensure_installed")
+    def test_opencode_review_and_repair_use_same_provider_without_approval(self, installed):
+        self.candidate()
+        repair = self.log / "repair"
+        repair.mkdir()
+
+        def run(root, name, profile, prompt, log, cwd, task):
+            self.assertEqual(profile["model"], "provider/model")
+            self.assertTrue(profile["standalone"])
+            source = prompt.read_text(encoding="utf-8")
+            if name == "opencode-read":
+                self.assertEqual(profile["agent"], "plan")
+                self.assertIn("+new feature", source)
+                report = {"commit": self.head, "summary": "Checked", "findings": ["app.txt:1 Missing flag"]}
+                log.write_text(json.dumps({"type": "text", "part": {"type": "text", "text": json.dumps(report)}}))
+            else:
+                self.assertEqual((name, profile["agent"]), ("opencode", "build"))
+                self.assertIn("Missing flag", source)
+                (root / "app.txt").write_text("fixed")
+            return 0, ""
+
+        self.runner.side_effect = run
+        with patch.object(assignment_run.tempfile, "mkdtemp", side_effect=[str(self.log), str(repair)]):
+            self.assertEqual(self.review("--harness", "opencode", "--model", "provider/model",
+                                         "--repair", "--execute"), 1, self.out.getvalue())
+        self.assertEqual(installed.call_count, 2)
+        row = json.loads((self.log / "result.json").read_text())
+        self.assertEqual((row["status"], row["harness"], row["approved"]), ("repair_pending", "opencode", False))
+        self.assertFalse(json.loads((repair / "result.json").read_text())["verified"])
+
+    def test_opencode_review_ignores_tool_output_and_rejects_stale_or_duplicate_fields(self):
+        log = self.log / "runner.log"
+        head = "a" * 40
+        valid = json.dumps({"commit": head, "summary": "Reviewed", "findings": []})
+        def text(body):
+            return json.dumps({"type": "text", "part": {"type": "text", "text": body}})
+        for bad in [valid.replace(head, "b"*40), valid[:-1] + ', "findings":[]}', ""]:
+            log.write_text(text(valid) + "\n" + text(bad))
+            with self.assertRaises(ValueError):
+                assignment_review.read_report(log, head, "opencode")
+        log.write_text(text(valid) + '\n{"type":"step_start"}\n' + text(valid).replace('"text"', '"tool_use"', 1))
+        with self.assertRaises(ValueError):
+            assignment_review.read_report(log, head, "opencode")
 
     def test_no_managed_or_dirty_or_concurrent_run(self):
         with worker_lock.own(self.root / ".git", "standalone"):

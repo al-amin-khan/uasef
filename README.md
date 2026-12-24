@@ -2,7 +2,7 @@
 
 **[Build with Codex](docs/CODEX-BUILDER.md)** · Turn a product assignment into
 role briefs, a dependency graph and reviewable tasks. Use the read-only MCP
-tools in a compatible client, or opt into managed Codex CLI execution.
+tools in a compatible client, or choose Codex or [OpenCode](docs/CODEX-BUILDER.md#select-opencode) for a standalone change.
 In an existing Git app with a standalone assignment, preview a change with
 `uasef builder implement FEATURE_ID --request "Describe the change"`.
 After committing, use [a separate read-only review and release check](docs/CODEX-BUILDER.md#review-a-committed-change)
@@ -147,7 +147,7 @@ agent or configured tool can create one. See [UI/UX preview and library discover
 | Quality | Review and approval state transitions | Real tests, independent review, authenticated authorization |
 | Operations | Deployment/security templates and workflow playbooks | CI/CD, hosting, monitoring, backups, real deployment |
 
-**Boundaries:** UASEF does not automatically create a complete application from one prompt, validate research truth, authenticate approvers, guarantee secure agent isolation, merge Git worktrees, deploy to production, or resume native OpenCode sessions. OpenCode integration has mock-based tests but has **not** been validated against a real provider-backed model in this project's test environment.
+**Boundaries:** UASEF does not automatically create a complete application from one prompt, validate research truth, authenticate approvers, guarantee secure agent isolation, merge Git worktrees, deploy to production, or resume native OpenCode sessions. OpenCode has offline contract tests. Live response and repository reading have been exercised, but a provider-backed implementation and review cycle remains unverified.
 
 ## Install the framework and OpenCode
 

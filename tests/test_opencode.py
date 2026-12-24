@@ -10,7 +10,63 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from uasef import cli, orchestrator as orch
+from uasef import cli, opencode, orchestrator as orch
+
+
+class StandaloneOpenCode(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.app = self.home / "app"
+        self.app.mkdir()
+        self.prompt = self.home / "prompt.md"
+        self.prompt.write_text("Review this assignment")
+        self.log = self.home / "runner.log"
+        self.profile = {"agent": "plan", "type": "opencode", "standalone": True,
+                        "argv": ["opencode"], "model": "provider/model"}
+        self.answer = {"type": "text", "sessionID": "one", "part": {"type": "text", "text": "OK"}}
+        self.stop = {"type": "step_finish", "sessionID": "one", "part": {"reason": "stop"}}
+
+    def run_events(self, events, status=0):
+        def run(cmd, cwd, env, timeout, log, **kwargs):
+            self.assertEqual(cwd, self.app.resolve())
+            self.assertEqual(Path(cmd[cmd.index("--file") + 1]), self.prompt.resolve())
+            self.assertIn("--standalone", cmd)
+            self.assertNotIn("--auto", cmd)
+            self.assertNotIn("TEST_CREDENTIAL", env)
+            rules = json.loads(env["OPENCODE_CONFIG_CONTENT"])["permissions"]
+            self.assertEqual(rules[0], {"action": "*", "resource": "*", "effect": "deny"})
+            self.assertFalse(any(r["action"] in ("shell", "edit") and r["effect"] == "allow" for r in rules))
+            log.write_text("".join(json.dumps(item)+"\n" for item in events))
+            return status, ""
+        with patch("uasef.managed_process.run", side_effect=run), patch("os.environ", dict(os.environ, TEST_CREDENTIAL="private")):
+            return opencode.execute_opencode("opencode-read", self.profile, self.prompt, self.log,
+                                             self.app, "REVIEW-ART", 60)[0]
+
+    def test_review_never_writes_prompt_or_configuration_into_checkout(self):
+        self.assertEqual(self.run_events([{"type": "retry"}, self.answer, self.stop]), 0)
+        self.assertEqual(list(self.app.iterdir()), [])
+        summary = json.loads((self.home / "opencode-summary.json").read_text())
+        self.assertEqual((summary["completed"], summary["retries"], summary["verified"]), (True, 1, False))
+
+    def test_reject_incomplete_mixed_or_failed_session(self):
+        for events in [[], [self.answer], [self.stop], [self.answer, self.stop, {"type": "step_start"}],
+                       [self.answer, dict(self.stop, sessionID="two")],
+                       [self.answer, dict(self.stop, part={"reason": "length"})],
+                       [self.answer, self.stop, {"type": "error", "error": "secret"}]]:
+            self.assertEqual(self.run_events(events), 1)
+        self.assertEqual(self.run_events([{"type": "error", "error": "secret"}], 9), 9)
+        self.assertNotIn("secret", (self.home / "opencode-summary.json").read_text())
+
+    def test_live_failure_shapes_keep_only_category(self):
+        for error, kind in [({"status": 429, "response": "secret"}, "usage_limit"),
+                            ({"message": "Usage limit exceeded for secret"}, "usage_limit"),
+                            ({"message": "Model unavailable: secret"}, "model_unavailable")]:
+            self.assertEqual(self.run_events([{"type": "error", "error": error}], 1), 1)
+            body = (self.home / "opencode-summary.json").read_text()
+            self.assertEqual(json.loads(body)["failure_kind"], kind)
+            self.assertNotIn("secret", body)
 
 
 MOCK_CLI = '''import json, os, pathlib, sys

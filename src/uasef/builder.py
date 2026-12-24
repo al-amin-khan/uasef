@@ -178,13 +178,14 @@ def attach(sub):
     actions = sub.add_parser("builder", help="Plan, brief and queue a product assignment").add_subparsers(
         dest="action", required=True)
     from . import assignment_run, assignment_review
-    for action, description in (("implement", "Preview or run a standalone Codex feature change"),
-                                ("review", "Run committed checks and a fresh read-only Codex review")):
+    for action, description in (("implement", "Preview or run a standalone feature change"),
+                                ("review", "Run committed checks and a fresh read-only review")):
         change = actions.add_parser(action, help=description)
         change.add_argument("feature", help="Feature ID from assignment.json")
         change.add_argument("--request", required=True)
         change.add_argument("--project", default=".")
-        change.add_argument("--model", help="Optional Codex model for this session")
+        change.add_argument("--harness", choices=("codex", "opencode"), default="codex")
+        change.add_argument("--model", help="Codex model or explicit OpenCode provider/model")
         change.add_argument("--execute", action="store_true")
         if action == "review":
             change.add_argument("--base", required=True, help="Full ancestor commit SHA before implementation")
