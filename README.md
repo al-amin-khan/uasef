@@ -8,7 +8,9 @@ In an existing Git app with a standalone assignment, preview a change with
 After committing, use [a separate read-only review and release check](docs/CODEX-BUILDER.md#review-a-committed-change)
 to catch findings and package selected files from the tested commit.
 
-**v0.4.0 with Git-backed project memory + experimental OpenCode integration.** UASEF provides portable Agent Skills, specialist role contracts, evidence-based project inception, task orchestration, persistent handoffs, and human-controlled quality gates. It is **model-agnostic and technology-stack-agnostic**.
+**1.0.0rc1 · Release candidate** · [Completion audit and outstanding gates](docs/V1-AUDIT.md)
+
+UASEF provides portable Agent Skills, specialist role contracts, project inception, task orchestration, Git-backed handoffs and human-controlled quality gates. OpenCode integration remains experimental.
 
 > **Starting with only an idea?** Follow [the complete zero-to-production walkthrough](#complete-walkthrough-from-zero-prompt-to-production). UASEF is a workflow coordinator, **not** an autonomous one-prompt software factory. An installed AI coding agent does the research and coding; you review important decisions and verify results.
 
@@ -184,7 +186,7 @@ To build a standalone package from this checkout:
 ```powershell
 python -m pip install build
 python -m build
-python -m pip install dist/uasef-0.4.0-py3-none-any.whl
+python -m pip install dist/uasef-1.0.0rc1-py3-none-any.whl
 ```
 
 Install the wheel in your chosen virtual environment. After installation, its source

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0rc1
+
+- Prepare the first release candidate. Stable release depends on the [completion audit](docs/V1-AUDIT.md).
+- Verify installed version metadata and support upgrading and restoring candidate projects.
+- Check the resolved backup destination so sibling backups work and paths leading back into the project are rejected.
+
 ## Unreleased - Delivery onboarding
 
 - Add an opt-in GitHub workflow and named scaffold check to initialization and upgrade.

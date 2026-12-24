@@ -13,10 +13,9 @@ import re
 import shutil
 import sys
 
-from . import instruction_resources
+from . import PROJECT_VERSIONS, __version__ as VERSION, instruction_resources
 from .inception_state import LOCAL_IGNORES, require_state, serialize_update, state_path, write_json, writer_lock
 
-VERSION = "0.4.0"
 TASK_RE = re.compile(r"^INIT-0(?:0[1-9]|1[0-6])$")
 SLUG_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 SKILL_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -229,7 +228,7 @@ def upgrade(args):
     root = framework_root()
     p = Path(args.project).resolve()
     state = load(p)
-    if state.get("framework_version") not in ("0.1.0", "0.2.0", "0.3.0", "0.4.0"):
+    if state.get("framework_version") not in PROJECT_VERSIONS:
         raise ValueError("Unsupported source framework version; review upgrade manually")
     if getattr(args, "git_hooks", False):
         copy_if_missing(root / "lefthook.yml", p / "lefthook.yml")
