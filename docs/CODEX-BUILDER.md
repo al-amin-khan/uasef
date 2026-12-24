@@ -68,6 +68,11 @@ retain session history and providers may charge for model use. Keep prompts,
 diffs, and runner logs private. Standalone runs leave no prompt or configuration
 file in the checkout. Managed inception projects still use runner profiles.
 
+For a standalone run the final answer and stop event must carry the same
+session ID. Truncated output and extra events after the stop invalidate it.
+The summary counts tool calls, failed tools and completed edit calls without
+copying arguments or results. Check the Git diff to confirm actual edits.
+
 A provider error, incomplete response, mixed session IDs or missing diff fails
 the run. Check the private result and `opencode-summary.json` before retrying.
 When quota runs out, UASEF stops without switching providers. To resume partial

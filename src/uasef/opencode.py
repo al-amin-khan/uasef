@@ -54,7 +54,9 @@ def _inspect_events(log_path, summary_path):
     events = 0
     errors = []
     session_ids = set()
-    answered = completed = False
+    answer_session = None
+    completed = malformed = False
+    tools = failed_tools = edits = 0
     retries = 0
     with Path(log_path).open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
@@ -62,23 +64,36 @@ def _inspect_events(log_path, summary_path):
                 continue
             try:
                 item = json.loads(line)
-            except json.JSONDecodeError:
-                # The CLI can emit non-JSON diagnostics; retain them in the log.
+            except (ValueError, RecursionError):
+                malformed = True
                 continue
             if not isinstance(item, dict) or not isinstance(item.get("type"), str):
+                malformed = True
                 continue
             events += 1
             part = item.get("part")
+            session = item.get("sessionID")
+            if not isinstance(session, str) or not session.strip():
+                session = None
+            # A stop belongs to the immediately preceding answer. An old stop
+            # cannot certify a truncated continuation or another session.
+            completed = False
+            if item["type"] == "tool_use" and isinstance(part, dict):
+                tools += 1
+                state = part.get("state")
+                status = state.get("status") if isinstance(state, dict) else None
+                failed_tools += status == "error"
+                edits += status == "completed" and part.get("tool") in ("edit", "write", "apply_patch")
             if item["type"] == "retry":
                 retries += 1
-            if item["type"] in ("step_start", "tool_use", "retry"):
-                answered = completed = False
-            if isinstance(part, dict):
-                if item["type"] == "text" and part.get("type") == "text":
-                    answered = isinstance(part.get("text"), str) and bool(part["text"].strip())
-                    completed = False
-                elif item["type"] == "step_finish":
-                    completed = answered and part.get("reason") == "stop"
+            if (item["type"] == "text" and isinstance(part, dict) and part.get("type") == "text"
+                    and isinstance(part.get("text"), str) and part["text"].strip()):
+                answer_session = session
+            else:
+                completed = (item["type"] == "step_finish" and session is not None
+                             and answer_session == session and isinstance(part, dict)
+                             and part.get("reason") == "stop")
+                answer_session = None
             if (item["type"] == "error" or
                 (isinstance(part, dict) and
                  (part.get("type") == "error" or part.get("error") or part.get("reason") == "error"))):
@@ -88,7 +103,9 @@ def _inspect_events(log_path, summary_path):
                     session_ids.add(item[key])
     summary = {"format": "opencode-ndjson", "events": events,
                "errors": errors[:20], "session_ids": sorted(session_ids),
-               "completed": completed, "retries": retries, "verified": False}
+               "completed": completed and not malformed and not errors and len(session_ids) == 1,
+               "tools": tools, "failed_tools": failed_tools, "edit_calls": edits,
+               "retries": retries, "verified": False}
     if errors:
         summary["failure_kind"] = errors[-1]
     Path(summary_path).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -149,6 +166,8 @@ def execute_opencode(profile_name, profile, prompt_path, log_path, cwd, task_id,
     if code and (not standalone or not Path(log_path).is_file()):
         return code, error or f"OpenCode exited {code}; inspect runner logs"
     summary = _inspect_events(log_path, summary_path)
+    if standalone and code == 124 and summary["tools"] and not summary["edit_calls"] and profile["agent"] == "build":
+        return code, "OpenCode timed out without a completed edit tool call. Inspect the diff and narrow the request."
     if summary.get("failure_kind") == "usage_limit":
         return code or 1, "OpenCode usage limit reached. Check partial work before retrying."
     if summary.get("failure_kind") == "model_unavailable":
