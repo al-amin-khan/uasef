@@ -50,6 +50,9 @@ def location(project, head, argv, output):
 
 
 def run(project, head, argv, timeout):
+    # Windows can supply an 8.3 alias for TEMP. Launch from the same
+    # canonical directory we match against in Python and Node frames.
+    project = Path(project).resolve()
     tail = bytearray()
     try:
         code, error = managed_process.run(argv, project, None, timeout, None, output_tail=tail)
