@@ -8,7 +8,10 @@ import sqlite3
 import tempfile
 import zipfile
 
-from . import memory
+from . import PROJECT_VERSIONS, memory
+
+# Retain the additional snapshot formats previously accepted for recovery.
+BACKUP_VERSIONS = PROJECT_VERSIONS + ("0.5.0", "0.6.0", "0.7.0")
 
 MAX_BYTES = 100 * 1024 * 1024
 MAX_FILES = 20000
@@ -32,7 +35,7 @@ def validate_state(root):
     from .cli import load
     state = load(root)
     if (not isinstance(state, dict) or state.get("schema_version") != 1 or
-            state.get("framework_version") not in ("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0") or
+            state.get("framework_version") not in BACKUP_VERSIONS or
             not isinstance(state.get("tasks"), list) or not isinstance(state.get("idea"), str)):
         raise ValueError("Unsupported or malformed inception state")
     for task in state["tasks"]:
@@ -70,8 +73,11 @@ def database(root, reset=False):
 
 def create(project, destination):
     root = Path(project).resolve()
-    destination = Path(destination).absolute()
-    if destination.exists() or destination.is_relative_to(root):
+    # Resolve parent aliases and ".." before testing containment. Keep the
+    # leaf literal so a dangling symlink cannot redirect a new backup.
+    destination = Path(destination)
+    destination = destination.parent.resolve() / destination.name
+    if destination.is_symlink() or destination.exists() or destination.is_relative_to(root):
         raise ValueError("Backup must be a new file outside the project")
     validate_state(root)
     selected = [root / ".uasef/state.json"]

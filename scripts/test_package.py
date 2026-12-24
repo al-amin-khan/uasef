@@ -43,6 +43,11 @@ def main():
         python = binaries / ("python.exe" if os.name == "nt" else "python")
         cli = binaries / ("uasef.exe" if os.name == "nt" else "uasef")
         run([python, "-m", "pip", "install", "--no-index", "--no-deps", wheel], base, env)
+        expected = json.loads((ROOT / "framework.json").read_text(encoding="utf-8"))["version"]
+        versions = run([python, "-I", "-c",
+                        "from importlib.metadata import version; import uasef, uasef.cli; "
+                        "print(version('uasef'), uasef.__version__, uasef.cli.VERSION)"], base, env)
+        assert versions.split() == [expected] * 3, versions
         resource_root = Path(run([python, "-I", "-c", "from uasef.cli import framework_root; print(framework_root())"], base, env).strip())
         assert resource_root.resolve().is_relative_to(environment.resolve()), resource_root
         assert resource_root.name == "_resources"

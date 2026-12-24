@@ -18,7 +18,7 @@ Install the wheel into a separate environment (adjust its filename for future ve
 
 ```powershell
 py -m venv C:\tools\uasef-env
-C:\tools\uasef-env\Scripts\python.exe -m pip install dist/uasef-0.4.0-py3-none-any.whl
+C:\tools\uasef-env\Scripts\python.exe -m pip install dist/uasef-1.0.0rc1-py3-none-any.whl
 C:\tools\uasef-env\Scripts\uasef.exe doctor --project C:\path\to\project
 ```
 

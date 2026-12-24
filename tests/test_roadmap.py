@@ -123,8 +123,21 @@ class RoadmapTests(unittest.TestCase):
             self.assertEqual(o.recover_expired(conn), ["API-001"])
             self.assertEqual(conn.execute("SELECT status FROM runs").fetchone()[0], "interrupted")
 
+    def test_backup_checks_the_actual_destination(self):
+        path = self.p / ".." / "outside.zip"
+        backup.create(self.p, path)
+        self.assertTrue(zipfile.is_zipfile(path))
+        with self.assertRaises(ValueError):
+            backup.create(self.p, path)
+        sibling = self.root / "sibling"
+        sibling.mkdir()
+        inside = sibling / ".." / self.p.name / "inside.zip"
+        with self.assertRaises(ValueError):
+            backup.create(self.p, inside)
+        self.assertFalse(inside.exists())
+
     def test_supported_inception_migrations(self):
-        for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0"):
+        for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0", cli.VERSION):
             state = cli.load(self.p)
             state["framework_version"] = version
             cli.write_json(self.p / ".uasef/state.json", state)
@@ -132,6 +145,7 @@ class RoadmapTests(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cli.main(["upgrade", "--project", str(self.p)]), 0)
             self.assertEqual(cli.load(self.p)["tasks"], before)
+            self.assertEqual(cli.load(self.p)["framework_version"], cli.VERSION)
 
     def test_verification_actual_command_and_staleness(self):
         self.commit()
